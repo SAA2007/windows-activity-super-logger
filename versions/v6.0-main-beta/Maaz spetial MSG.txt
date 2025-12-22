@@ -1,0 +1,3 @@
+if u want special icon for tray icon, replace the main folder icon.ico with one of the reserve icon.ico files in the named folders :)
+
+Specially made for u ( )( )

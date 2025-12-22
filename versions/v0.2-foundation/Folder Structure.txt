@@ -1,0 +1,11 @@
+ScreenshotLogger/
+│
+├── setup.py              # First-run setup & config
+├── capture.py            # Screenshot capture engine
+├── storage_manager.py    # Auto-delete old screenshots
+├── tray.py               # System tray integration
+├── viewer.py             # Replay GUI
+├── exporter.py           # Timelapse video export
+├── utils.py              # Shared helpers (timestamps, paths, logging)
+├── config.json           # Stores user settings (interval, path, etc.)
+└── requirements.txt      # Python dependencies
