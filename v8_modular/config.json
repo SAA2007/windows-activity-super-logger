@@ -1,0 +1,23 @@
+{
+    "base_folder": "A:/WSL",
+    "screenshot_interval": 2,
+    "min_free_space_gb": 10,
+    "log_keys": true,
+    "log_mouse": true,
+    "log_overlay": true,
+    "draw_timestamp": false,
+    "webui_host": "127.0.0.1",
+    "webui_port": 5000,
+    "webui_username": "admin",
+    "webui_password": "admin",
+    "ocr_realtime": true,
+    "heatmap_limit": 100000,
+    "mouse_trail_thickness": 5,
+    "mouse_trail_min_opacity": 10,
+    "search_history": [
+        "fuck",
+        "rat",
+        "cat"
+    ],
+    "search_history_limit": 10
+}

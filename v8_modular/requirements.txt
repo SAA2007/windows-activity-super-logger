@@ -1,0 +1,8 @@
+Flask
+Pillow
+mss
+pynput
+pywin32
+psutil
+pytesseract
+opencv-python
