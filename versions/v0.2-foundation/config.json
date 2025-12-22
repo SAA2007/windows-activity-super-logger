@@ -1,9 +1,0 @@
-{
-    "interval_sec": 15,
-    "storage_path": "D:\\Screenshots",
-    "max_days": 90,
-    "timestamp_font": "Arial",
-    "timestamp_size": 18,
-    "timestamp_color": [255,255,255,128],
-    "tray_icon": true
-}

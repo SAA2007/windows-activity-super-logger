@@ -20,7 +20,22 @@
 
 ---
 
+## 📅 Evolution Timeline
+
+- **v0.x**: Initial prototypes (Monolithic scripts, basic mouse tracking).
+- **v1.0 - v5.0**: Feature expansion (Screenshots, WebUI, Reporting).
+- **v6.0**: Major Beta (Monolithic, introduced keylogging logic - **DEPRECATED**).
+- **v7.0**: Headless variant.
+- **v8.0 (Current)**: Complete rewrite. **Modular architecture**.
+  - **Status**: Active Mainline.
+  - **Encryption**: **NOT YET IMPLEMENTED**.
+
+---
+
 ## 🚀 Features (v8 Modular)
+> [!NOTE]
+> Features listed below are based on the current modular architecture analysis.
+
 
 The current mainline version (`v8`) offers a modular architecture:
 
