@@ -1,5 +1,32 @@
-Please no matter what you do, DONT PLACE IN A FOLDER WITH SPETIAL CHARACTERS IN ITS FILE PATH, I BEG OF YOU :(
+# v2.0-keylogging
 
-If want on startup:
-1.Enter file path for Image storage
-2.
+**Status:** Deprecated
+**Type:** Modular
+**Location:** `/versions/v2.0-keylogging`
+
+## Overview
+A legacy snapshot of the project.
+
+## Key Features (Inferred via Static Analysis)
+- Mouse Tracking
+- Screenshot Capture
+
+## Architecture Notes
+- **Structure**: Modular (Multiple Python files)
+- **Entry Point**: `super_logger.py`
+- **Persistence**: None detected in code
+
+## How to Build
+- No build script present. Use `PyInstaller` manually if needed.
+
+## How to Run
+- Run `python super_logger.py`
+
+## Risks & Warnings
+**CRITICAL WARNING**: This version contains active keylogging logic. It is retained for historical analysis only. DO NOT DEPLOY without strict legal compliance.
+
+
+- **Privacy Risk**: User consent required.
+
+## Historical Purpose
+Historical archive.

@@ -1,9 +1,28 @@
-Use with python 3.10.0(Recomemded)
-To install dependencies use: pip install Pillow mss PyQt6 keyboard
+# v1.0-stable
 
-If want on startup:
-1.Enter file path for Image storage
-2.Change file type from py to pyw
-3.Place the now pyw file in to your startup folder, e.g:"C:\Users\<User>\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup"
-    Or try doing Win + r, then type shell:startup to go to your startup folder.
-4.Whenever you restart your pc the program will start automaticly.
+**Status:** Deprecated
+**Type:** Modular
+**Location:** `/versions/v1.0-stable`
+
+## Overview
+A legacy snapshot of the project.
+
+## Key Features (Inferred via Static Analysis)
+- Screenshot Capture
+
+## Architecture Notes
+- **Structure**: Modular (Multiple Python files)
+- **Entry Point**: `screenshot_logger_v1.py`
+- **Persistence**: None detected in code
+
+## How to Build
+- No build script present. Use `PyInstaller` manually if needed.
+
+## How to Run
+- Run `python screenshot_logger_v1.py`
+
+## Risks & Warnings
+- **Privacy Risk**: User consent required.
+
+## Historical Purpose
+Historical archive.
