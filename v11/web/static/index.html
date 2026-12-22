@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SL//v11 — Fleet Telemetry &amp; Remote Command Center</title>
+    <link rel="stylesheet" href="index.css">
+</head>
+<body class="theme-tui">
+    <div class="scanlines"></div>
+
+    <!-- Owner Login / Step-Up Modal -->
+    <div id="authModal" class="modal hidden">
+        <div class="modal-backdrop"></div>
+        <div class="modal-card panel">
+            <h2 id="authModalTitle">SL//<span>v11</span>_AUTH</h2>
+            <p id="authModalSub" class="muted">Owner credentials required</p>
+            <form id="authForm">
+                <div id="authUserGroup" class="form-group">
+                    <label>USERNAME</label>
+                    <input type="text" id="authUser" value="owner" autocomplete="username">
+                </div>
+                <div class="form-group">
+                    <label>MASTER_PASSWORD</label>
+                    <input type="password" id="authPass" required autocomplete="current-password">
+                </div>
+                <div id="authTotpGroup" class="form-group hidden">
+                    <label>TOTP_2FA_CODE</label>
+                    <input type="text" id="authTotp" inputmode="numeric" maxlength="6" placeholder="123456">
+                </div>
+                <div id="authError" class="error-msg hidden"></div>
+                <button type="submit" id="authSubmitBtn" class="btn primary full">[AUTHENTICATE]</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Enroll New Device Modal -->
+    <div id="enrollModal" class="modal hidden">
+        <div class="modal-backdrop" id="enrollBackdrop"></div>
+        <div class="modal-card panel wide">
+            <div class="row-between">
+                <h3>[+ ENROLL_NEW_WINDOWS_DEVICE]</h3>
+                <button id="closeEnrollBtn" class="btn ghost small">[✕]</button>
+            </div>
+            <p class="muted" style="margin:6px 0 12px;">
+                Zero-press outbound WSS installer (zero UDP/VPN — works across Pakistan DPI &amp; KSA CGNAT).
+            </p>
+            <div class="form-group">
+                <label>HUB_PUBLIC_WSS_URL (optional — auto-uses Cloudflare HTTP/2 tunnel if running)</label>
+                <div class="row-gap">
+                    <input type="text" id="enrollHubUrl" placeholder="wss://your-hub.trycloudflare.com/api/v11/fleet/agent-ws" style="flex:1;">
+                    <button id="genEnrollBtn" class="btn primary small">[GENERATE_TOKEN]</button>
+                </div>
+            </div>
+            <div class="form-group">
+                <label>KSA UNATTENDED HOME PC (Power policy + Cloudflared HTTP/2 + Service + Task)</label>
+                <textarea id="enrollKsaCmd" rows="3" readonly></textarea>
+                <button class="btn secondary small copy-btn" data-target="enrollKsaCmd">[COPY KSA CMD]</button>
+            </div>
+            <div class="form-group">
+                <label>STANDARD MANAGED WINDOWS PC</label>
+                <textarea id="enrollStdCmd" rows="2" readonly></textarea>
+                <button class="btn secondary small copy-btn" data-target="enrollStdCmd">[COPY STD CMD]</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Fullscreen Screenshot + Live Text OCR Modal -->
+    <div id="shotModal" class="modal hidden">
+        <div class="modal-backdrop" id="shotBackdrop"></div>
+        <div class="modal-dialog panel">
+            <div class="row-between modal-hdr">
+                <div>
+                    <strong id="shotModalTitle">Frame</strong>
+                    <span id="shotModalMeta" class="muted" style="margin-left:8px;"></span>
+                </div>
+                <div class="row-gap">
+                    <button id="modalRedactToggleBtn" class="btn danger-outline small">[REDACT_REGION: OFF]</button>
+                    <button id="modalJumpDvrBtn" class="btn primary small">[▶ DVR]</button>
+                    <button id="closeShotModalBtn" class="btn secondary small">[✕ ESC]</button>
+                </div>
+            </div>
+            <div class="shot-modal-body">
+                <div class="ocr-stage" id="modalOcrStage">
+                    <img id="shotModalImg" src="" alt="Screenshot">
+                    <div class="ocr-layer" id="modalOcrLayer"></div>
+                </div>
+            </div>
+            <div id="modalSelectionHint" class="muted" style="padding:6px 10px; border-top:1px solid var(--border);">
+                Live Text: click any OCR box or drag a rectangle to copy text. Toggle REDACT_REGION to permanently black-out sensitive areas.
+            </div>
+        </div>
+    </div>
+
+    <div class="app-shell">
+        <!-- Global Header & Device Scope Switcher -->
+        <header class="panel top-nav">
+            <div class="row-gap">
+                <div class="logo-box">SL//11</div>
+                <div>
+                    <h1>SUPER_LOGGER <span>v11</span></h1>
+                    <div id="wsStatusText" class="muted">WS: CONNECTING...</div>
+                </div>
+            </div>
+
+            <div class="scope-bar">
+                <span class="muted">SCOPE:</span>
+                <select id="deviceScopeSelect" title="Select target device for all tabs">
+                    <option value="local">LOCAL_NODE</option>
+                </select>
+                <button id="openEnrollBtn" class="btn accent small">[+ ENROLL_PC]</button>
+            </div>
+
+            <div class="row-gap">
+                <div class="seg-group">
+                    <button class="seg-btn active" data-theme="tui">TUI</button>
+                    <button class="seg-btn" data-theme="stealth">STEALTH</button>
+                    <button class="seg-btn" data-theme="ops">OPS</button>
+                </div>
+                <span id="encBadge" class="badge">STD_FTS5</span>
+                <span id="stepUpBadge" class="badge" style="cursor:pointer;" title="Click to elevate Owner Step-Up session">STEP_UP: ?</span>
+                <button id="logoutBtn" class="btn ghost small hidden">[LOGOUT]</button>
+            </div>
+        </header>
+
+        <!-- 9-Tab Navigation -->
+        <nav class="panel nav-tabs" id="navTabs">
+            <button class="nav-tab active" data-tab="fleet">[00] Fleet Wall</button>
+            <button class="nav-tab" data-tab="console">[01] Console</button>
+            <button class="nav-tab" data-tab="dvr">[02] DVR &amp; Heatbar</button>
+            <button class="nav-tab" data-tab="sessions">[03] Sessions</button>
+            <button class="nav-tab" data-tab="input">[04] Input &amp; Heatmaps</button>
+            <button class="nav-tab" data-tab="search">[05] FTS5 Search</button>
+            <button class="nav-tab" data-tab="kvm">[06] Live KVM</button>
+            <button class="nav-tab" data-tab="ops">[07] Admin Ops</button>
+            <button class="nav-tab" data-tab="config">[08] Quota &amp; Config</button>
+        </nav>
+
+        <!-- Compact Telemetry Strip -->
+        <section class="panel status-strip">
+            <div class="metrics-row">
+                <span>NODE: <strong id="mNodeName">LOCAL</strong></span>
+                <span>FRAMES: <strong id="mFrames">0</strong></span>
+                <span>OCR: <strong id="mOcr">0/0</strong></span>
+                <span>FREE_DISK: <strong id="mDisk">-- GB</strong></span>
+                <span>ACTIVE_APP: <strong id="mApp">--</strong></span>
+            </div>
+            <div class="row-gap">
+                <button id="btnCaptureNow" class="btn primary small">[+ CAPTURE_NOW]</button>
+                <button id="btnPauseResume" class="btn secondary small">[PAUSE]</button>
+                <button id="btnSuspend10" class="btn secondary small">[SUSPEND_10M]</button>
+                <button id="btnSuspend60" class="btn secondary small">[SUSPEND_1H]</button>
+            </div>
+        </section>
+
+        <!-- TAB 0: FLEET OVERVIEW WALL -->
+        <main id="tab-fleet" class="tab-view active">
+            <div class="panel toolbar">
+                <div class="row-gap" style="flex:1;">
+                    <input type="text" id="fleetSearchInput" placeholder="Cross-fleet FTS5 search across ALL online PCs..." style="flex:1; max-width:520px;">
+                    <button id="fleetSearchBtn" class="btn primary small">[SEARCH_FLEET]</button>
+                    <button id="fleetRefreshBtn" class="btn secondary small">[↻ REFRESH]</button>
+                </div>
+                <div class="row-gap">
+                    <span id="tunnelBadge" class="badge">TUNNEL: OFF</span>
+                    <button id="tunnelToggleBtn" class="btn accent small">[TOGGLE CF_HTTP2]</button>
+                </div>
+            </div>
+            <div id="fleetWallGrid" class="fleet-grid"></div>
+            <div id="fleetSearchResultsWrap" class="panel hidden" style="margin-top:10px; padding:10px;">
+                <div class="row-between" style="margin-bottom:8px;">
+                    <strong id="fleetSearchTitle">Cross-Fleet Results</strong>
+                    <button id="clearFleetSearchBtn" class="btn ghost tiny">[CLOSE]</button>
+                </div>
+                <div id="fleetSearchResults" class="search-list"></div>
+            </div>
+        </main>
+
+        <!-- TAB 1: CONSOLE & SPLIT INSPECTOR -->
+        <main id="tab-console" class="tab-view">
+            <div class="panel toolbar">
+                <div class="row-gap">
+                    <input type="text" id="consoleProcFilter" placeholder="Filter process / title / URL...">
+                    <input type="date" id="consoleDateFilter">
+                    <button id="consoleFilterBtn" class="btn primary small">[FILTER]</button>
+                    <button id="consoleResetBtn" class="btn ghost small">[RESET]</button>
+                </div>
+                <div class="row-gap">
+                    <span id="consoleCount" class="muted">0 frames</span>
+                    <button id="consolePrevBtn" class="btn secondary small">◀ NEWER</button>
+                    <button id="consoleNextBtn" class="btn secondary small">OLDER ▶</button>
+                </div>
+            </div>
+            <div class="split-layout">
+                <div class="panel table-scroll">
+                    <table class="data-table">
+                        <thead>
+                            <tr><th>#ID</th><th>TIME</th><th>PROCESS</th><th>WINDOW / URL</th><th>REP</th><th>OCR</th></tr>
+                        </thead>
+                        <tbody id="consoleTableBody"></tbody>
+                    </table>
+                </div>
+                <aside class="panel inspector">
+                    <div class="row-between">
+                        <strong id="inspHeader">NO_SELECTION</strong>
+                        <span id="inspTime" class="muted">--</span>
+                    </div>
+                    <div class="ocr-stage insp-shot" id="inspOcrStage">
+                        <img id="inspImg" src="" class="hidden" alt="Preview">
+                        <div class="ocr-layer" id="inspOcrLayer"></div>
+                        <span id="inspEmpty" class="muted">NO_SIGNAL</span>
+                    </div>
+                    <div id="inspUrl" class="muted url-pill"></div>
+                    <pre id="inspOcrBox" class="ocr-box">Select a row (↑/↓ or J/K)</pre>
+                    <div class="row-gap">
+                        <button id="inspOpenModalBtn" class="btn primary small" style="flex:1;">[⛶ LIVE TEXT / REDACT]</button>
+                        <button id="inspOpenDvrBtn" class="btn secondary small">[▶ DVR]</button>
+                    </div>
+                </aside>
+            </div>
+        </main>
+
+        <!-- TAB 2: DVR REPLAY & CANVAS DUAL-TRACK HEATBAR -->
+        <main id="tab-dvr" class="tab-view">
+            <div class="panel toolbar">
+                <div class="row-gap">
+                    <button id="dvrLoadRecentBtn" class="btn primary small">[LOAD LATEST 250]</button>
+                    <button id="dvrPlayBtn" class="btn secondary small">[▶ PLAY]</button>
+                    <button id="dvrPrevBtn" class="btn secondary small">◀</button>
+                    <button id="dvrNextBtn" class="btn secondary small">▶</button>
+                    <select id="dvrFpsSelect">
+                        <option value="2">2 FPS</option>
+                        <option value="5" selected>5 FPS</option>
+                        <option value="10">10 FPS</option>
+                        <option value="20">20 FPS</option>
+                    </select>
+                    <label class="chk"><input type="checkbox" id="dvrTrailToggle" checked> Mouse Trail &amp; Clicks</label>
+                </div>
+                <div class="row-gap">
+                    <span id="dvrPosLabel" class="muted">0 / 0</span>
+                    <button id="dvrExportMp4Btn" class="btn accent small">[EXPORT_MP4]</button>
+                </div>
+            </div>
+            <div class="panel dvr-stage-wrap">
+                <div class="dvr-media-box">
+                    <img id="dvrImg" src="" alt="DVR Frame">
+                    <canvas id="dvrOverlayCanvas" class="dvr-overlay-canvas"></canvas>
+                    <div id="dvrHudPill" class="dvr-hud">READY</div>
+                    <div id="dvrKeysSub" class="dvr-keys-sub hidden"></div>
+                </div>
+                <div class="heatbar-wrap">
+                    <div class="row-between muted" style="font-size:11px; margin-bottom:4px;">
+                        <span id="dvrHeatbarHint">DUAL-TRACK CANVAS HEATBAR (Top: App Sessions | Bottom: Input Intensity)</span>
+                        <span id="dvrHeatbarSpan">--</span>
+                    </div>
+                    <canvas id="dvrHeatbarCanvas" height="58"></canvas>
+                </div>
+            </div>
+        </main>
+
+        <!-- TAB 3: CONTINUOUS 1s SESSIONS TIMELINE -->
+        <main id="tab-sessions" class="tab-view">
+            <div class="panel toolbar">
+                <div class="row-gap">
+                    <input type="date" id="sessionsDateInput">
+                    <button id="sessionsLoadDateBtn" class="btn primary small">[LOAD_DATE]</button>
+                    <button id="sessionsLast24Btn" class="btn secondary small">[LAST_24H]</button>
+                </div>
+                <span class="muted">Exact 1s foreground window / URL / AFK session blocks</span>
+            </div>
+            <div id="sessionsList" class="panel table-scroll" style="padding:8px;"></div>
+        </main>
+
+        <!-- TAB 4: INPUT TELEMETRY & KEYBOARD/MOUSE HEATMAPS -->
+        <main id="tab-input" class="tab-view">
+            <div class="panel toolbar">
+                <div class="row-gap">
+                    <button id="inputRefreshBtn" class="btn primary small">[↻ REFRESH HEATMAPS]</button>
+                    <select id="mouseMapMode">
+                        <option value="both">Move + Clicks</option>
+                        <option value="move">Movement Only</option>
+                        <option value="click">Clicks Only</option>
+                    </select>
+                </div>
+                <span id="inputStatsSummary" class="muted">Keys: 0 | Clicks: 0 | Moves: 0 | Scrolls: 0</span>
+            </div>
+            <div class="panel" style="padding:12px; margin-bottom:10px;">
+                <h3 style="margin-bottom:8px;">KEYBOARD_ACTIVITY_HEATMAP</h3>
+                <div id="keyboardHeatmapWrap" class="kb-wrap"></div>
+            </div>
+            <div class="two-col">
+                <div class="panel" style="padding:12px;">
+                    <h3 style="margin-bottom:8px;">2D_MOUSE_HEATMAP (64×36)</h3>
+                    <canvas id="mouseHeatmapCanvas" width="640" height="360" style="width:100%; border:1px solid var(--border); background:#020403;"></canvas>
+                </div>
+                <div class="panel" style="padding:12px;">
+                    <h3 style="margin-bottom:8px;">TOP_TYPING_APPS</h3>
+                    <div id="topTypingAppsList" class="bars-wrap"></div>
+                </div>
+            </div>
+        </main>
+
+        <!-- TAB 5: FTS5 INSTANT SEARCH -->
+        <main id="tab-search" class="tab-view">
+            <div class="panel toolbar">
+                <div class="row-gap" style="flex:1;">
+                    <select id="searchModeSelect">
+                        <option value="frames">Frames (OCR + Title + URL)</option>
+                        <option value="keystrokes">Typed Keystrokes (FTS5)</option>
+                    </select>
+                    <input type="text" id="searchQueryInput" placeholder="Boolean/prefix query (e.g. invoice OR main.py)..." style="flex:1; max-width:480px;">
+                    <input type="date" id="searchStartDate">
+                    <input type="date" id="searchEndDate">
+                    <button id="searchRunBtn" class="btn primary small">[SEARCH]</button>
+                </div>
+                <span id="searchStatsLabel" class="muted">Ready</span>
+            </div>
+            <div id="searchResultsList" class="search-list"></div>
+        </main>
+
+        <!-- TAB 6: LIVE KVM & REMOTE FILE TRANSFER -->
+        <main id="tab-kvm" class="tab-view">
+            <div class="panel toolbar">
+                <div class="row-gap">
+                    <button id="kvmStartBtn" class="btn primary small">[▶ START_STREAM]</button>
+                    <button id="kvmStopBtn" class="btn secondary small">[■ STOP]</button>
+                    <select id="kvmFpsSelect">
+                        <option value="1">1 FPS</option>
+                        <option value="2" selected>2 FPS</option>
+                        <option value="5">5 FPS</option>
+                        <option value="10">10 FPS</option>
+                    </select>
+                    <select id="kvmMonitorSelect"><option value="1">Monitor 1</option><option value="0">All Stitched</option></select>
+                    <label class="chk"><input type="checkbox" id="kvmInputEnabled"> Enable Mouse/Keyboard Input (Step-Up)</label>
+                </div>
+                <div class="row-gap">
+                    <button class="btn secondary small kvm-hotkey" data-keys="alt,tab">[Alt+Tab]</button>
+                    <button class="btn secondary small kvm-hotkey" data-keys="win,d">[Win+D]</button>
+                    <button class="btn secondary small kvm-hotkey" data-keys="ctrl,shift,esc">[TaskMgr]</button>
+                </div>
+            </div>
+            <div class="split-layout">
+                <div class="panel kvm-stage-wrap">
+                    <img id="kvmImg" src="" alt="Live Screen Peek" tabindex="0">
+                    <div id="kvmStatusPill" class="dvr-hud">IDLE — Click START_STREAM</div>
+                </div>
+                <aside class="panel" style="padding:12px; display:flex; flex-direction:column; gap:10px;">
+                    <h3>REMOTE_FILE_TRANSFER</h3>
+                    <div class="form-group">
+                        <label>UPLOAD FILE TO REMOTE NODE</label>
+                        <input type="file" id="kvmUploadFile">
+                        <button id="kvmUploadBtn" class="btn primary small" style="margin-top:6px;">[UPLOAD]</button>
+                    </div>
+                    <div class="form-group">
+                        <label>DOWNLOAD REMOTE FILE PATH</label>
+                        <input type="text" id="kvmDownloadPath" placeholder="C:\path\to\file.txt">
+                        <button id="kvmDownloadBtn" class="btn secondary small" style="margin-top:6px;">[DOWNLOAD]</button>
+                    </div>
+                    <div id="kvmFileMsg" class="muted"></div>
+                </aside>
+            </div>
+        </main>
+
+        <!-- TAB 7: REMOTE ADMIN OPS, SHELL, PROCESSES, POWER & GIT ROLLBACK -->
+        <main id="tab-ops" class="tab-view">
+            <div class="two-col" style="margin-bottom:10px;">
+                <div class="panel" style="padding:12px;">
+                    <div class="row-between" style="margin-bottom:8px;">
+                        <h3>ADMIN / SYSTEM SHELL</h3>
+                        <select id="shellTypeSelect">
+                            <option value="powershell">PowerShell</option>
+                            <option value="cmd">CMD</option>
+                        </select>
+                    </div>
+                    <div id="quickActionsBar" class="row-gap" style="flex-wrap:wrap; margin-bottom:8px;"></div>
+                    <textarea id="shellCmdInput" rows="3" placeholder="Enter PowerShell or CMD command (signed via Ed25519 on managed agents)..."></textarea>
+                    <div class="row-between" style="margin-top:6px;">
+                        <button id="shellExecBtn" class="btn primary small">[EXECUTE_ADMIN_CMD]</button>
+                        <span id="shellMeta" class="muted">Ready</span>
+                    </div>
+                    <pre id="shellOutput" class="term-out">Output will appear here...</pre>
+                </div>
+                <div class="panel" style="padding:12px; display:flex; flex-direction:column; gap:10px;">
+                    <h3>POWER &amp; SESSION CONTROLS</h3>
+                    <div class="power-grid">
+                        <button class="btn secondary small power-btn" data-action="monitor_off">[Monitor Off]</button>
+                        <button class="btn secondary small power-btn" data-action="monitor_on">[Monitor On]</button>
+                        <button class="btn accent small power-btn" data-action="tscon_console">[RDP→Console (tscon)]</button>
+                        <button class="btn secondary small power-btn" data-action="restart_explorer">[Restart Explorer]</button>
+                        <button class="btn danger-outline small power-btn" data-action="lock_workstation">[Lock Screen]</button>
+                        <button class="btn danger-outline small power-btn" data-action="reboot_pc">[Reboot PC]</button>
+                    </div>
+                    <div id="powerStatusMsg" class="muted"></div>
+                    <hr style="border-color:var(--border);">
+                    <div class="row-between">
+                        <h3>GIT_ROLLBACK_PICKER (OTA)</h3>
+                        <button id="gitRefreshBtn" class="btn secondary tiny">[↻]</button>
+                    </div>
+                    <div id="gitHistoryWrap" class="table-scroll" style="max-height:190px;"></div>
+                </div>
+            </div>
+
+            <div class="panel" style="padding:12px;">
+                <div class="row-between" style="margin-bottom:8px;">
+                    <h3>PROTECTED_PROCESS_MANAGER</h3>
+                    <button id="procRefreshBtn" class="btn secondary small">[↻ REFRESH_PROCS]</button>
+                </div>
+                <div class="table-scroll" style="max-height:280px;">
+                    <table class="data-table">
+                        <thead><tr><th>PID</th><th>NAME</th><th>CPU %</th><th>MEM MB</th><th>ACTION</th></tr></thead>
+                        <tbody id="procTableBody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </main>
+
+        <!-- TAB 8: QUOTA RING-BUFFER, GUARDRAILS, BACKUP & CONFIG -->
+        <main id="tab-config" class="tab-view">
+            <div class="two-col" style="margin-bottom:10px;">
+                <div class="panel" style="padding:12px;">
+                    <h3>3-STAGE_QUOTA_RING_BUFFER</h3>
+                    <div id="quotaStatsBox" class="muted" style="margin:8px 0;">Loading...</div>
+                    <div class="progress-track"><div id="quotaBar" class="progress-fill" style="width:0%;"></div></div>
+                    <button id="enforceQuotaBtn" class="btn primary small" style="margin-top:8px;">[RUN_QUOTA_NOW]</button>
+                </div>
+                <div class="panel" style="padding:12px;">
+                    <h3>ARCHIVE_BACKUP_ZIP</h3>
+                    <div class="row-gap" style="margin-top:8px;">
+                        <input type="date" id="zipStartDate">
+                        <input type="date" id="zipEndDate">
+                        <button id="zipDownloadBtn" class="btn secondary small">[DOWNLOAD_ZIP]</button>
+                    </div>
+                    <div style="margin-top:10px;">
+                        <button id="setupMasterAuthBtn" class="btn accent small">[SET / ROTATE MASTER PASSWORD &amp; 2FA]</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="panel" style="padding:12px;">
+                <div class="row-between" style="margin-bottom:10px;">
+                    <div>
+                        <h3>NODE_CONFIGURATION (Secrets Masked)</h3>
+                        <span class="muted">Guardrails &amp; game throttling are optional and toggleable live.</span>
+                    </div>
+                    <button id="saveCfgBtn" class="btn primary small">[COMMIT_CONFIG]</button>
+                </div>
+                <div id="cfgSaveMsg" class="muted hidden" style="color:var(--accent); margin-bottom:8px;">Saved!</div>
+                <div id="cfgFormGrid" class="cfg-grid"></div>
+            </div>
+        </main>
+    </div>
+
+    <script type="module" src="js/app.js"></script>
+</body>
+</html>

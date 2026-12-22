@@ -1,0 +1,211 @@
+"""Super Logger v11 — Unified Multi-Device Activity Telemetry & Remote Management Suite."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import sys
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any, Dict, Optional, Set
+
+import uvicorn
+from fastapi import FastAPI, WebSocket
+from fastapi.staticfiles import StaticFiles
+
+V11_DIR = Path(__file__).resolve().parent
+if str(V11_DIR) not in sys.path:
+    sys.path.insert(0, str(V11_DIR))
+
+from core.config import ConfigManager, get_lan_ips
+from core.event_bus import EventBus
+from core.paths import CODE_ROOT, DEFAULT_LOG_DIR, RUNTIME_ROOT, setup_rotating_logger
+from core.security import LoginRateLimiter
+from core.win32_utils import SingleInstanceMutex, enable_per_monitor_dpi_v2
+from services.capture import VisualCaptureService
+from services.fleet_agent import FleetAgentClient, NodeCommandDispatcher
+from services.fleet_hub import FleetHubManager
+from services.ocr import OCRService
+from services.quota import QuotaService
+from services.remote_kvm import RemoteKVMService
+from services.storage import StorageService
+from services.telemetry import TelemetryService
+from supervisor import AdminShellRunner, OTAEngine
+from web.api import router as api_router
+
+logger = setup_rotating_logger("super_logger.v11", DEFAULT_LOG_DIR / "agent.log")
+
+
+def create_app(
+    config: Optional[ConfigManager] = None,
+    start_background_services: bool = True,
+    start_os_listeners: bool = True,
+) -> FastAPI:
+    cfg = config or ConfigManager()
+    bus = EventBus()
+    storage = StorageService(cfg, bus=bus)
+    quota = QuotaService(cfg, storage, bus=bus)
+    ocr = OCRService(cfg, bus=bus, storage=storage)
+    telemetry = TelemetryService(cfg, storage, bus=bus)
+    capture = VisualCaptureService(cfg, storage, bus=bus, telemetry=telemetry)
+    kvm = RemoteKVMService(cfg)
+    shell_runner = AdminShellRunner(RUNTIME_ROOT / "logs" / "command_audit.jsonl")
+    ota = OTAEngine(
+        repo_dir=RUNTIME_ROOT.parent,
+        config_path=cfg.config_path,
+        state_path=RUNTIME_ROOT / "ota_state.json",
+    )
+    dispatcher = NodeCommandDispatcher(
+        config=cfg,
+        storage=storage,
+        capture=capture,
+        telemetry=telemetry,
+        ocr=ocr,
+        quota=quota,
+        kvm=kvm,
+        shell_runner=shell_runner,
+        ota_engine=ota,
+    )
+    hub = FleetHubManager(cfg, storage, dispatcher)
+    agent_client = FleetAgentClient(cfg, dispatcher)
+    ui_ws_clients: Set[WebSocket] = set()
+
+    async def _broadcast_ws(event_type: str, payload: Dict[str, Any]) -> None:
+        if not ui_ws_clients:
+            return
+        dead = []
+        msg = {"type": event_type, "node_id": "local", "data": payload}
+        for ws in list(ui_ws_clients):
+            try:
+                await ws.send_json(msg)
+            except Exception:
+                dead.append(ws)
+        for ws in dead:
+            ui_ws_clients.discard(ws)
+
+    async def _on_frame_stored(ev: Dict[str, Any]) -> None:
+        await _broadcast_ws("frame.stored", {k: v for k, v in ev.items() if k != "image"})
+
+    async def _on_ocr_done(ev: Dict[str, Any]) -> None:
+        await _broadcast_ws("ocr.completed", ev)
+
+    async def _on_telemetry(ev: Dict[str, Any]) -> None:
+        await _broadcast_ws("telemetry.tick", ev)
+
+    async def _on_quota(ev: Dict[str, Any]) -> None:
+        await _broadcast_ws("quota.cleaned", ev)
+
+    ipc_token_path = RUNTIME_ROOT / "secrets" / "ipc_token.txt"
+    ipc_token = ipc_token_path.read_text(encoding="utf-8").strip() if ipc_token_path.is_file() else ""
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        logger.info("Starting Super Logger v11 (role=%s, node=%s)...", cfg.get("node.role"), cfg.get("node.node_name"))
+        await storage.start()
+        bus.subscribe("frame_stored", _on_frame_stored)
+        bus.subscribe("ocr_completed", _on_ocr_done)
+        bus.subscribe("telemetry_tick", _on_telemetry)
+        bus.subscribe("quota_cleaned", _on_quota)
+
+        if start_background_services:
+            await quota.start()
+            await ocr.start()
+            await telemetry.start(start_os_listeners=start_os_listeners)
+            await capture.start()
+            if cfg.get("node.role") == "managed_agent" and cfg.get("network.hub_wss_urls"):
+                await agent_client.start()
+            if hub.is_hub_enabled() and cfg.get("network.cloudflared_enabled", False):
+                await asyncio.to_thread(hub.tunnel.start, int(cfg.get("network.listen_port", 8110)))
+
+        yield
+
+        logger.info("Stopping Super Logger v11 services...")
+        await agent_client.stop()
+        await asyncio.to_thread(hub.tunnel.stop)
+        await capture.stop()
+        await telemetry.stop()
+        await ocr.stop()
+        await quota.stop()
+        bus.unsubscribe("frame_stored", _on_frame_stored)
+        bus.unsubscribe("ocr_completed", _on_ocr_done)
+        bus.unsubscribe("telemetry_tick", _on_telemetry)
+        bus.unsubscribe("quota_cleaned", _on_quota)
+        await storage.stop()
+
+    app = FastAPI(title="Super Logger v11 — Fleet Command Center", version="11.0.0", lifespan=lifespan)
+    app.state.config = cfg
+    app.state.bus = bus
+    app.state.storage = storage
+    app.state.quota = quota
+    app.state.ocr = ocr
+    app.state.telemetry = telemetry
+    app.state.capture = capture
+    app.state.kvm = kvm
+    app.state.shell_runner = shell_runner
+    app.state.ota = ota
+    app.state.dispatcher = dispatcher
+    app.state.hub = hub
+    app.state.agent_client = agent_client
+    app.state.rate_limiter = LoginRateLimiter(max_attempts=5, window_sec=60)
+    app.state.ui_ws_clients = ui_ws_clients
+    app.state.ipc_token = ipc_token
+
+    app.include_router(api_router, prefix="/api/v11")
+
+    static_dir = CODE_ROOT / "web" / "static"
+    static_dir.mkdir(parents=True, exist_ok=True)
+    if bool(cfg.get("node.expose_local_ui", True)):
+        app.mount("/", StaticFiles(directory=str(static_dir), html=True), name="static")
+
+    return app
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Super Logger v11")
+    parser.add_argument("--mode", choices=["auto", "owner_hub", "managed_agent", "standalone", "relay-hub"], default="auto")
+    parser.add_argument("--host", default="")
+    parser.add_argument("--port", type=int, default=0)
+    parser.add_argument("--no-capture", action="store_true")
+    parser.add_argument("--import-v10", default="")
+    args = parser.parse_args()
+
+    enable_per_monitor_dpi_v2()
+    cfg = ConfigManager()
+    if args.mode != "auto":
+        mapped = "owner_hub" if args.mode == "relay-hub" else args.mode
+        cfg.set("node.role", mapped)
+
+    if args.import_v10:
+        tmp_storage = StorageService(cfg)
+        res = tmp_storage.migrate_v10_to_v11(args.import_v10)
+        logger.info("v10 -> v11 import complete: %s", res)
+
+    mutex = SingleInstanceMutex(rf"Global\SuperLoggerV11_{cfg.get('node.node_id')}")
+    if not mutex.acquire():
+        logger.warning("Another Super Logger v11 instance is already running for this node.")
+        sys.exit(0)
+
+    host = args.host or str(cfg.get("network.listen_host", "127.0.0.1"))
+    port = args.port or int(cfg.get("network.listen_port", 8110))
+    start_bg = not args.no_capture and args.mode != "relay-hub"
+
+    app = create_app(config=cfg, start_background_services=start_bg)
+    lan_ips = get_lan_ips()
+    print("\n" + "=" * 66)
+    print("  SUPER LOGGER v11 — FLEET TELEMETRY & REMOTE COMMAND CENTER")
+    print("=" * 66)
+    print(f"  Role            : {cfg.get('node.role')}  |  Node: {cfg.get('node.node_name')}")
+    print(f"  Local Dashboard : http://127.0.0.1:{port}")
+    for ip in lan_ips:
+        print(f"  LAN Fast-Path   : http://{ip}:{port}")
+    print(f"  Storage Folder  : {cfg.get('node.base_folder')}")
+    print("=" * 66 + "\n")
+
+    try:
+        uvicorn.run(app, host=host, port=port, reload=False)
+    finally:
+        mutex.release()
+
+
+if __name__ == "__main__":
+    main()

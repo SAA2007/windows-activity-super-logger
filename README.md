@@ -1,86 +1,78 @@
-# Windows Activity Monitor (Super Logger)
+# Windows Activity Monitor (Super Logger) — v11.0
 
-**A lightweight, modular activity tracking suite for self-reflection and parental supervision.**
+**A personal, hands-off, multi-device Activity Telemetry & Remote Management Suite.**
 
 ![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)
 ![Platform](https://img.shields.io/badge/Platform-Windows-win)
-![Status](https://img.shields.io/badge/Status-Mainline_%28v10%29-brightgreen)
+![Status](https://img.shields.io/badge/Status-Mainline_%28v11.0%29-brightgreen)
 
 ---
 
 ## ⚠️ Ethical & Legal Disclaimer
 
-**STOP AND READ:** This software is a powerful monitoring tool. It must **NEVER** be used for stalking, espionage, or non-consensual surveillance.
-
-- **Self-Usage**: Permitted for productivity tracking.
-- **Parental Control**: Permitted for legal guardians monitoring minors.
-- **Unauthorized Spying**: **STRICTLY PROHIBITED.**
-
-*See [SECURITY.md](SECURITY.md) for full privacy details and encryption options.*
+This software is strictly for **self-monitoring**, **personal multi-PC management**, and **consensual parental supervision**. Unauthorized surveillance is strictly prohibited. See [SECURITY.md](SECURITY.md) for details.
 
 ---
 
-## 📅 Evolution Timeline
+## 🚀 What's New in `v11.0`
 
-- **v0.x**: Initial prototypes (Monolithic scripts, basic mouse tracking).
-- **v1.0 - v5.0**: Feature expansion (Screenshots, WebUI, Reporting).
-- **v6.0**: Major Beta (Monolithic, System Tray, Hotkeys, Key/Mouse Heatmaps - **Archived**).
-- **v7.0**: Headless variant (**Archived**).
-- **v8.0**: Modular Flask architecture with Timeline, Replay Viewer, OCR Search & Export (**Archived**).
-- **v9.0**: Event-Driven FastAPI + AES-256 Prototype (**Archived as Unstable** in `versions/v9.0-unstable`).
-- **v10.0 (Current Mainline)**: Unified Event-Driven Architecture combining `v9`'s async FastAPI + glassmorphic UI + configurable AES-256 encryption with `v8`'s full feature suite.
-
----
-
-## 🚀 Features (v10 Unified Modular)
-
-- **Fast Multi-Monitor Capture (`mss`)**: Configurable intervals, active window & process tracking (`win32gui` + `psutil`), manual "Capture Now" trigger, timed suspension (`10m` / `1h`), and low-disk-space auto-pause.
-- **Configurable AES-256 Encryption**:
-  - **Standard FTS Mode (Default)**: Fast SQLite WAL storage and direct `.png` + OpenCV `.mp4` replay export.
-  - **Encrypted Mode (`AES-256-CBC`)**: Encrypts screenshots (`.enc`) and sensitive database fields using either a PBKDF2 password-derived key or an auto-persisted 256-bit key in `config.json`.
-- **7-Tab Glassmorphic Web Dashboard**:
-  1. **Dashboard**: Live system metrics, controls, app/date filtering, and screenshot inspection modal.
-  2. **Timeline**: 24h or date-specific app activity blocks with one-click jump to Replay Viewer.
-  3. **Replay Viewer & MP4 Exporter**: Scrub through frames, Play/Pause (`1–60 FPS`), Loop, and export any range to `.mp4`.
-  4. **OCR Search**: Auto-detects Tesseract on Windows; supports both **"OCR As You Go" (Real-time)** and **Batch Indexing** with live progress bar, search history, and pagination.
-  5. **Summary & Analytics**: Top applications and window titles by active duration, 24-hour activity distribution chart, and disk metrics.
-  6. **Export & Retention**: Download a `.zip` backup of date ranges with a live `sqlite3.Connection.backup()` database snapshot, or run old-data retention cleanup.
-  7. **Settings**: Live configuration editor with native folder-picker dialog, optional dashboard login protection, and Dark/Light theme toggle.
+- **Pakistan + KSA WAN-Proof Outbound `WSS` Architecture (No Tailscale Needed)**: Pure TLS 1.3 WebSockets over `TCP 443` paired with **`cloudflared --protocol http2`** bypass both Pakistan ISP WireGuard/UDP DPI blocks and KSA Fiber/5G CGNAT with zero port-forwarding.
+- **Asymmetric Owner vs. Managed-Agent Security**: Only the **Owner Hub** holds the Master Password (`PBKDF2-HMAC-SHA256`, optional `TOTP` 2FA), 15-minute Step-Up elevation tokens, and **`Ed25519` Private Signing Key**. Managed PCs hold only a scoped enrollment token + public key and reject unsigned/forged privileged commands with `403`.
+- **Dual-Layer Hands-Off Windows Persistence**:
+  - **Layer 1 (`SuperLoggerV11Svc` — `LocalSystem`)**: 100% Python stdlib supervisor (zero `.pyd` locks), runs at boot before login, executes **Admin/`SYSTEM` PowerShell & CMD commands**, and runs the **8-stage Git OTA Updater + 30s Auto-Rollback** (with a Dashboard Commit Rollback Picker).
+  - **Layer 2 (`SuperLoggerV11Desktop` — Session 1)**: Windowless `pythonw.exe` interactive desktop agent (`Per-Monitor DPI v2`).
+- **Maximum Telemetry + Toggleable Privacy/Game Guardrails**:
+  - 1s continuous `sessions` + `.NET UIAutomation` browser URLs + AFK/lock detection.
+  - Full non-blocking **Keyboard & Mouse Telemetry** (keystroke segments searchable in `keystrokes_fts`, Backspace folding, 6-row keyboard heatmap, 2D mouse move/click heatmaps, DVR mouse trail overlay).
+  - **Taskbar-clock-masked `dHash` deduplication**, multi-monitor (`active` / `all_separate` / `stitched`), **WebP `q=80` + `320px` thumbnails**.
+  - **Toggleable Guardrails** (`privacy_exclusions_enabled` & `fullscreen_game_throttle_enabled`, both `false` by default).
+- **Native Windows `WinRT` OCR (`Windows.Media.Ocr`) + Bounding Boxes**: Persistent warm daemon (zero cold spawn, zero installer) returning normalized `[word, x, y, w, h]` boxes for **Live Text drag-to-copy**, search spotlighting, and permanent **region redaction**.
+- **True SQLite `FTS5` + 3-Stage Self-Cleaning Quota Ring-Buffer**: Sub-10ms search in both plaintext and `SL11` `AES-256-GCM` blind-index encrypted modes. Ages old frames (`Hot WebP` → `Warm 50% WebP` → `Cold Media Prune`) without ever halting capture or losing `sessions`/`OCR`/`FTS5` metadata.
+- **9-Tab Unified ES6 Command Center (`TUI` / `STEALTH` / `OPS` themes)**: Fleet Wall, Console, DVR + `<canvas>` Dual-Track Heatbar, Sessions, Input Heatmaps, FTS5 Search, Live KVM (`RGB` delta WebP + `SendInput` + file transfer), Admin Ops (PowerShell/CMD shell, protected process killer, power actions incl. `Monitor Off` & `RDP→Console tscon`, Git Rollback Picker), and Quota/Config.
 
 ---
 
-## 📂 Project Structure
+## 🛠️ Quick Start
 
-```
-/ (Root)
-├── v10/ .................. Current Mainline (v10 Unified Modular)
-│   ├── main.py ........... FastAPI + Uvicorn entry point
-│   ├── core/ ............. ConfigManager, EncryptionManager, EventBus
-│   ├── services/ ......... CaptureService, OCRService, StorageService
-│   ├── web/ .............. REST API & 7-Tab Glassmorphic SPA
-│   └── test_v10.py ....... Automated test suite
-├── SECURITY.md ........... Ethical guidelines & privacy details
-├── build.bat ............. Universal PyInstaller build script
-│
-└── versions/ ............. ARCHIVED legacy versions
-    ├── v9.0-unstable ..... (v9 FastAPI Prototype - Unstable)
-    ├── v8.0-modular ...... (v8 Modular Flask)
-    ├── v7.0-headless ..... (v7 Headless)
-    ├── v6.0-main-beta .... (v6 Monolithic Beta)
-    └── ...
-```
-
----
-
-## 🛠️ Installation & Usage
-
+### 1. Run Locally (Owner Hub)
 ```powershell
-cd v10
+cd v11
 pip install -r requirements.txt
 python main.py
 ```
+Open **http://127.0.0.1:8110**.
 
-Open **http://127.0.0.1:8000** in your browser.
+### 2. Zero-Press Unattended Setup (KSA Home PC / Secondary Windows PC)
+Click **`[+ ENROLL_PC]`** in the Owner Dashboard to copy a ready-made `sl11-join://` command, or run:
+```powershell
+powershell -ExecutionPolicy Bypass -File .\v11\scripts\install.ps1 -Unattended -Role managed_agent -JoinToken "sl11-join://..." -UnattendedHomePc -SetupCloudflared
+```
+
+### 3. Run Automated Tests (All 4 Phases)
+```powershell
+python -m unittest discover -s v11/tests -p "test_*.py" -v
+```
+
+---
+
+## 📂 Project Structure & Git Time-Machine
+
+```text
+/ (Root)
+├── v11/ .................. Current Mainline (v11.0 Multi-Device Fleet)
+│   ├── supervisor.py ..... Stdlib-only watchdog, Admin shell & OTA rollback
+│   ├── service_host.py ... Native pywin32 LocalSystem Windows Service
+│   ├── main.py ........... FastAPI + WebSocket server entrypoint
+│   ├── core/ ............. paths, config, crypto (SL11 GCM), security (Ed25519/TOTP), win32_utils
+│   ├── services/ ......... storage (FTS5/WebP), quota, ocr (WinRT), telemetry, capture, kvm, fleet_hub/agent
+│   ├── web/ .............. REST/WS API & 9-tab ES6 Command Center SPA
+│   ├── scripts/ .......... install.ps1 & uninstall.ps1
+│   └── tests/ ............ Phase 1–4 automated test suites
+├── SECURITY.md ........... Ethical guidelines & privacy details
+└── versions/ ............. Archived legacy versions (v0.1 → v10.0-unified)
+```
+
+Runtime data (`**/data/`, `**/config.json`, `**/secrets/`, `*.log`, `*.db`, `*.webp`, `*.sl11`) is strictly `.gitignore`d so Git commits, tags (`v9.0-archive`, `v10.0-stable`, `v10.0-archived`, `v11.0-phase1..3`, `v11.0.0`), and OTA rollbacks never touch captured data or keys.
 
 ## 📜 License
 
