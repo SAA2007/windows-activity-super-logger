@@ -1,11 +1,13 @@
 @echo off
 setlocal enabledelayedexpansion
-echo ============================================
-echo Building Super Logger v11 (headless onedir)
-echo ============================================
+echo ====================================================
+echo Building Super Logger v11 (Slim Single-File Portable EXE)
+echo ====================================================
 cd /d "%~dp0"
 
-pyinstaller --onedir ^
+if exist "dist\SuperLogger_v11" rmdir /S /Q "dist\SuperLogger_v11"
+
+pyinstaller --onefile ^
     --noconsole ^
     --clean ^
     --noconfirm ^
@@ -26,6 +28,8 @@ pyinstaller --onedir ^
     --collect-submodules Crypto.Protocol ^
     --hidden-import=supervisor ^
     --hidden-import=sqlite3 ^
+    --hidden-import=tkinter ^
+    --hidden-import=tkinter.messagebox ^
     --hidden-import=httpx ^
     --hidden-import=fastapi ^
     --hidden-import=starlette ^
@@ -44,12 +48,34 @@ pyinstaller --onedir ^
     --hidden-import=win32ts ^
     --hidden-import=PIL.Image ^
     --hidden-import=PIL.ImageDraw ^
-    --hidden-import=cv2 ^
-    --hidden-import=numpy ^
+    --hidden-import=PIL.ImageGrab ^
     --hidden-import=mss ^
     --hidden-import=psutil ^
+    --exclude-module cv2 ^
+    --exclude-module numpy ^
+    --exclude-module scipy ^
+    --exclude-module matplotlib ^
+    --exclude-module pandas ^
+    --exclude-module PyQt5 ^
+    --exclude-module PyQt6 ^
+    --exclude-module rich ^
+    --exclude-module pygments ^
+    --exclude-module setuptools ^
+    --exclude-module pkg_resources ^
+    --exclude-module wheel ^
+    --exclude-module pip ^
+    --exclude-module pytest ^
+    --exclude-module unittest ^
+    --exclude-module docutils ^
+    --exclude-module IPython ^
     main.py
 
-echo Done! Output in dist\SuperLogger_v11\
+if errorlevel 1 (
+    echo Build FAILED!
+    exit /b 1
+)
+
+if exist "SuperLogger_v11.spec" del /Q "SuperLogger_v11.spec"
+echo Done! Slim single-file output: dist\SuperLogger_v11.exe
 if /I NOT "%~1"=="--no-pause" pause
 endlocal

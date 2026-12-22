@@ -22,5 +22,4 @@ This directory contains historical snapshots of the project.
 
 ## Usage
 
-It is recommended to use the current mainline (`v10`) in the project root instead of these archives.
-Most of these folders contain a `build.bat` if compilation is strictly necessary for legacy research.
+Use the current mainline **`v11/`** on the `main` branch (or download the slim single-file **`SuperLogger_v11.exe`** from GitHub Releases) instead of these archives.

@@ -15,7 +15,6 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
 
-import numpy as np
 from PIL import Image
 
 from core.paths import safe_resolve_under
@@ -123,7 +122,7 @@ class RemoteKVMService:
 
     def __init__(self, config):
         self.config = config
-        self._last_peek_luma: Dict[int, np.ndarray] = {}
+        self._last_peek_luma: Dict[int, bytes] = {}
 
     def encode_peek_image(
         self,
@@ -135,13 +134,19 @@ class RemoteKVMService:
     ) -> Dict[str, Any]:
         """Delta-check & encode a peek frame to WebP; returns unchanged heartbeat if static."""
         orig_w, orig_h = img.size
-        luma = np.array(
-            img.convert("RGB").resize((64, 36), Image.Resampling.BILINEAR),
-            dtype=np.int16,
-        )
+        cur_bytes = img.convert("RGB").resize((64, 36), Image.Resampling.BILINEAR).tobytes()
         prev = self._last_peek_luma.get(int(monitor_id))
-        if not force_full and prev is not None:
-            pct_changed = float(np.mean(np.max(np.abs(luma - prev), axis=2) > 10) * 100.0)
+        if not force_full and prev is not None and len(prev) == len(cur_bytes):
+            total_px = max(1, len(cur_bytes) // 3)
+            changed_px = 0
+            for i in range(0, len(cur_bytes), 3):
+                if (
+                    abs(cur_bytes[i] - prev[i]) > 10
+                    or abs(cur_bytes[i + 1] - prev[i + 1]) > 10
+                    or abs(cur_bytes[i + 2] - prev[i + 2]) > 10
+                ):
+                    changed_px += 1
+            pct_changed = (changed_px * 100.0) / total_px
             if pct_changed < 0.4:
                 return {
                     "unchanged": True,
@@ -150,7 +155,7 @@ class RemoteKVMService:
                     "diff_pct": round(pct_changed, 3),
                 }
 
-        self._last_peek_luma[int(monitor_id)] = luma
+        self._last_peek_luma[int(monitor_id)] = cur_bytes
         rgb = img.convert("RGB") if img.mode != "RGB" else img
         if rgb.width > max_width:
             ratio = max_width / float(rgb.width)

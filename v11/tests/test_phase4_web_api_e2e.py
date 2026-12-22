@@ -59,7 +59,7 @@ class TestPhase4WebAPIE2E(unittest.TestCase):
             # 2. Health & Fleet discovery / enrollment
             h = client.get("/api/v11/health").json()
             self.assertTrue(h["healthy"])
-            self.assertEqual(h["version"], "11.0.0")
+            self.assertEqual(h["version"], "11.1.0")
 
             nodes = client.get("/api/v11/fleet/nodes").json()
             self.assertTrue(nodes["ok"])
@@ -176,6 +176,63 @@ class TestPhase4WebAPIE2E(unittest.TestCase):
             )
             self.assertEqual(step.status_code, 200)
             self.assertTrue(step.json()["step_up_active"])
+
+    def test_bootstrap_join_token_and_bom_and_mjpeg_avi_fallback(self):
+        """Verify BOM-safe config load, configure_node_json join token wiring & pure-Python MJPEG AVI export."""
+        import json
+        from unittest.mock import patch
+        from core.bootstrap import configure_node_json
+        from core.security import create_join_token, generate_ed25519_keypair
+        from services.storage import StorageService
+
+        _, pub_b64 = generate_ed25519_keypair()
+        tok = create_join_token("wss://hub.test.local/api/v11/fleet/agent-ws", "tok_xyz", pub_b64)
+        node_dir = self.base / "portable_node"
+        cfg_path = configure_node_json(
+            target_dir=node_dir,
+            role="managed_agent",
+            node_name="Friend-Laptop",
+            join_token=tok,
+            enable_capture=True,
+            enable_input=False,
+        )
+        raw_bytes = cfg_path.read_bytes()
+        self.assertFalse(raw_bytes.startswith(b"\xef\xbb\xbf"), "config.json must be BOM-free UTF-8")
+        # Rewrite with UTF-8 BOM to simulate PowerShell 5.1 Set-Content -Encoding UTF8
+        cfg_path.write_bytes(b"\xef\xbb\xbf" + raw_bytes)
+        reloaded = ConfigManager(config_path=cfg_path)
+        self.assertEqual(reloaded.get("node.node_name"), "Friend-Laptop")
+        self.assertEqual(reloaded.get("node.role"), "managed_agent")
+        self.assertFalse(reloaded.get("node.expose_local_ui"))
+        self.assertFalse(reloaded.get("telemetry.log_keys"))
+        self.assertEqual(reloaded.get("network.hub_wss_urls"), ["wss://hub.test.local/api/v11/fleet/agent-ws"])
+        self.assertEqual(reloaded.get("auth.enrollment_token"), "tok_xyz")
+        self.assertEqual(reloaded.get("auth.owner_public_key_b64"), pub_b64)
+
+        # Verify pure-Python MJPEG AVI fallback when neither ffmpeg nor cv2 is available
+        storage = StorageService(self.cfg)
+        now = time.time()
+        storage.save_frame(image=_make_img(), timestamp=now - 10, window_title="t1", process_name="a.exe")
+        storage.save_frame(image=_make_img(), timestamp=now - 5, window_title="t2", process_name="a.exe")
+        import builtins
+        orig_import = builtins.__import__
+
+        def _block_cv2(name, *args, **kwargs):
+            if name in ("cv2", "numpy"):
+                raise ImportError(f"blocked {name}")
+            return orig_import(name, *args, **kwargs)
+
+        with patch("services.storage.shutil.which", return_value=None), \
+             patch("services.storage.Path.is_dir", return_value=False), \
+             patch("builtins.__import__", side_effect=_block_cv2):
+            vid_path, err = storage.export_video_mp4(start_ts=now - 60, end_ts=now, fps=2, max_width=320)
+        self.assertEqual(err, "")
+        self.assertIsNotNone(vid_path)
+        assert vid_path is not None
+        self.assertTrue(vid_path.endswith(".avi"))
+        data = Path(vid_path).read_bytes()
+        self.assertTrue(data.startswith(b"RIFF") and data[8:12] == b"AVI ")
+        Path(vid_path).unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

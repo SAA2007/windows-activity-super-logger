@@ -9,7 +9,6 @@ import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
-import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageGrab
 
 from core.win32_utils import (
@@ -29,34 +28,38 @@ except Exception:
     mss = None
 
 
-def compute_frame_signature(img: Image.Image) -> Tuple[int, np.ndarray]:
-    """Compute taskbar-clock-masked 64-bit dHash and 64x36 grayscale luma buffer."""
+def compute_frame_signature(img: Image.Image) -> Tuple[int, bytes]:
+    """Compute taskbar-clock-masked 64-bit dHash and 64x36 grayscale luma buffer (pure Pillow)."""
     gray = img.convert("L")
     small = gray.resize((64, 36), Image.Resampling.BILINEAR)
-    luma = np.array(small, dtype=np.uint8)
     # Mask bottom-right taskbar clock region so ticking minutes don't trigger false captures
-    luma[31:36, 53:64] = 0
+    ImageDraw.Draw(small).rectangle([(53, 31), (63, 35)], fill=0)
+    luma_bytes = small.tobytes()
 
-    dhash_arr = np.array(gray.resize((9, 8), Image.Resampling.BILINEAR), dtype=np.int16)
-    dhash_arr[7, 7:9] = 0
-    diff = dhash_arr[:, 1:] > dhash_arr[:, :-1]
-    bits = diff.flatten()
+    dh = bytearray(gray.resize((9, 8), Image.Resampling.BILINEAR).tobytes())
+    dh[7 * 9 + 7] = 0
+    dh[7 * 9 + 8] = 0
     val = 0
-    for b in bits:
-        val = (val << 1) | int(bool(b))
-    return val, luma
+    for row in range(8):
+        base = row * 9
+        for col in range(8):
+            val = (val << 1) | (1 if dh[base + col + 1] > dh[base + col] else 0)
+    return val, luma_bytes
 
 
 def compare_frame_signatures(
     prev_hash: int,
-    prev_luma: np.ndarray,
+    prev_luma: bytes,
     new_hash: int,
-    new_luma: np.ndarray,
+    new_luma: bytes,
 ) -> Tuple[int, float]:
     """Return (hamming_distance, pct_changed_pixels)."""
     hamming = (int(prev_hash) ^ int(new_hash)).bit_count()
-    delta = np.abs(new_luma.astype(np.int16) - prev_luma.astype(np.int16))
-    pct_changed = float(np.mean(delta > 12) * 100.0)
+    n = min(len(new_luma), len(prev_luma))
+    if n == 0:
+        return hamming, 100.0
+    changed = sum(1 for a, b in zip(new_luma, prev_luma) if abs(a - b) > 12)
+    pct_changed = (changed * 100.0) / n
     return hamming, round(pct_changed, 3)
 
 

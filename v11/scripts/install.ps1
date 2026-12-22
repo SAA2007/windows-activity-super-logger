@@ -94,7 +94,7 @@ if ($SetupCloudflared) {
     $CfgObj.network.cloudflared_enabled = $true
     $CfgObj.network.cloudflared_protocol = "http2"
 }
-$CfgObj | ConvertTo-Json -Depth 8 | Set-Content -Path $ConfigPath -Encoding UTF8
+[System.IO.File]::WriteAllText($ConfigPath, ($CfgObj | ConvertTo-Json -Depth 8), (New-Object System.Text.UTF8Encoding($false)))
 
 # 4. Unattended KSA Home PC power policy tweaks (never sleep on AC, monitor off in 15m)
 if ($UnattendedHomePc) {

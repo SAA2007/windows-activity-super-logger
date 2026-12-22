@@ -1415,6 +1415,12 @@ class StorageService:
 
         # Strategy 1: FFmpeg streaming rawvideo pipe (H.264 playable everywhere)
         ffmpeg_bin = shutil.which("ffmpeg")
+        if not ffmpeg_bin and os.name == "nt":
+            winget_pkgs = Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "WinGet" / "Packages"
+            if winget_pkgs.is_dir():
+                for cand in winget_pkgs.rglob("ffmpeg.exe"):
+                    ffmpeg_bin = str(cand)
+                    break
         if ffmpeg_bin:
             try:
                 cmd = [
@@ -1463,7 +1469,7 @@ class StorageService:
             except Exception as exc:
                 logger.debug("FFmpeg streaming export failed (%s), falling back to OpenCV.", exc)
 
-        # Strategy 2: OpenCV streaming VideoWriter
+        # Strategy 2: Optional OpenCV streaming VideoWriter (if installed in dev env)
         try:
             import cv2
             import numpy as np
@@ -1478,15 +1484,96 @@ class StorageService:
                 writer.release()
                 if os.path.exists(temp_path) and os.path.getsize(temp_path) > 0:
                     return temp_path, ""
+        except ImportError:
+            pass
         except Exception as exc:
-            logger.error("OpenCV streaming export failed: %s", exc)
+            logger.debug("OpenCV streaming export failed (%s); falling back to pure-Python MJPEG AVI.", exc)
+
+        # Strategy 3: Pure-Python + Pillow Motion-JPEG RIFF AVI writer (zero external DLLs)
+        try:
+            import struct
+
+            jpegs: List[bytes] = []
+            for im in _all_images():
+                jbuf = io.BytesIO()
+                im.save(jbuf, format="JPEG", quality=82)
+                jpegs.append(jbuf.getvalue())
+                del im
+            if jpegs:
+                avi_path = temp_path[:-4] + ".avi" if temp_path.endswith(".mp4") else temp_path + ".avi"
+                w_px, h_px = target_size
+                usec_per_frame = max(1, int(round(1_000_000.0 / fps_clamped)))
+                max_frame_bytes = max(len(j) for j in jpegs)
+                num_frames = len(jpegs)
+
+                avih = struct.pack(
+                    "<IIIIIIIIII4I",
+                    usec_per_frame,
+                    max_frame_bytes * fps_clamped,
+                    0,
+                    0x10,  # AVIF_HASINDEX
+                    num_frames,
+                    0,
+                    1,
+                    max_frame_bytes,
+                    w_px,
+                    h_px,
+                    0, 0, 0, 0,
+                )
+                strh = struct.pack(
+                    "<4s4sIHHIIIIIIIIhhhh",
+                    b"vids", b"MJPG", 0, 0, 0, 0, 1, fps_clamped, 0,
+                    num_frames, max_frame_bytes, 0xFFFFFFFF, 0,
+                    0, 0, w_px, h_px,
+                )
+                strf = struct.pack(
+                    "<IIIHH4sIIIII",
+                    40, w_px, h_px, 1, 24, b"MJPG",
+                    w_px * h_px * 3, 0, 0, 0, 0,
+                )
+
+                def _chunk(tag: bytes, payload: bytes) -> bytes:
+                    pad = b"\x00" if (len(payload) & 1) else b""
+                    return tag + struct.pack("<I", len(payload)) + payload + pad
+
+                def _list(list_type: bytes, payload: bytes) -> bytes:
+                    return b"LIST" + struct.pack("<I", len(payload) + 4) + list_type + payload
+
+                strl = _list(b"strl", _chunk(b"strh", strh) + _chunk(b"strf", strf))
+                hdrl = _list(b"hdrl", _chunk(b"avih", avih) + strl)
+
+                movi_body = bytearray()
+                idx_body = bytearray()
+                offset = 4  # relative to 'movi' tag start
+                for jdata in jpegs:
+                    c = _chunk(b"00dc", jdata)
+                    idx_body.extend(struct.pack("<4sIII", b"00dc", 0x10, offset, len(jdata)))
+                    movi_body.extend(c)
+                    offset += len(c)
+
+                movi = _list(b"movi", bytes(movi_body))
+                idx1 = _chunk(b"idx1", bytes(idx_body))
+                avi_payload = b"AVI " + hdrl + movi + idx1
+                avi_bytes = b"RIFF" + struct.pack("<I", len(avi_payload)) + avi_payload
+
+                with open(avi_path, "wb") as f:
+                    f.write(avi_bytes)
+                try:
+                    if os.path.exists(temp_path):
+                        os.remove(temp_path)
+                except OSError:
+                    pass
+                if os.path.exists(avi_path) and os.path.getsize(avi_path) > 0:
+                    return avi_path, ""
+        except Exception as exc:
+            logger.error("Pure-Python MJPEG AVI export failed: %s", exc)
 
         try:
             if os.path.exists(temp_path):
                 os.remove(temp_path)
         except OSError:
             pass
-        return None, "MP4 export failed: neither FFmpeg nor OpenCV VideoWriter succeeded."
+        return None, "Video export failed: FFmpeg, OpenCV, and MJPEG AVI fallback all failed."
 
     def export_backup_zip(
         self, start_date: str, end_date: str, include_db: bool = True

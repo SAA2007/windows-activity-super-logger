@@ -12,6 +12,7 @@ Provides:
 from __future__ import annotations
 
 import base64
+import ctypes
 import hashlib
 import hmac
 import json
@@ -515,7 +516,34 @@ class SupervisorManager:
             return str(pyw)
         return str(py)
 
+    def _is_service_session(self) -> bool:
+        if os.name != "nt":
+            return False
+        try:
+            sid = ctypes.c_ulong(0)
+            ok = ctypes.windll.kernel32.ProcessIdToSessionId(os.getpid(), ctypes.byref(sid))
+            return bool(ok) and sid.value == 0
+        except Exception:
+            return False
+
+    def _has_desktop_task(self) -> bool:
+        if os.name != "nt":
+            return False
+        try:
+            res = subprocess.run(
+                ["schtasks", "/Query", "/TN", "SuperLoggerV11Desktop"],
+                creationflags=CREATE_NO_WINDOW,
+                capture_output=True,
+                timeout=5,
+                check=False,
+            )
+            return res.returncode == 0
+        except Exception:
+            return False
+
     def start_agent(self) -> None:
+        if self.check_agent_health():
+            return
         with self._child_lock:
             if self._child is not None and self._child.poll() is None:
                 return
@@ -523,8 +551,35 @@ class SupervisorManager:
             if not main_py.is_file():
                 logger.warning("Agent entrypoint %s missing; idling supervisor.", main_py)
                 return
+
+            if self._is_service_session() and self._has_desktop_task():
+                try:
+                    subprocess.run(
+                        ["schtasks", "/Run", "/TN", "SuperLoggerV11Desktop"],
+                        creationflags=CREATE_NO_WINDOW,
+                        capture_output=True,
+                        timeout=8,
+                        check=False,
+                    )
+                except Exception as exc:
+                    logger.debug("schtasks /Run SuperLoggerV11Desktop failed: %s", exc)
+                for _ in range(10):
+                    if self._stop_event.wait(0.5):
+                        return
+                    if self.check_agent_health():
+                        logger.info("Interactive desktop agent SuperLoggerV11Desktop is active on :%s", self.agent_port)
+                        return
+                # Pre-logon fallback: run headless agent without Session 0 screen capture
+                self._child = subprocess.Popen(
+                    [self._agent_python(), str(main_py), "--daemon", "--no-capture"],
+                    cwd=str(self.v11_dir),
+                    creationflags=CREATE_NO_WINDOW,
+                )
+                logger.info("Spawned pre-logon v11 agent (--no-capture) PID=%s", self._child.pid)
+                return
+
             self._child = subprocess.Popen(
-                [self._agent_python(), str(main_py)],
+                [self._agent_python(), str(main_py), "--daemon"],
                 cwd=str(self.v11_dir),
                 creationflags=CREATE_NO_WINDOW,
             )
@@ -541,22 +596,37 @@ class SupervisorManager:
         except Exception:
             pass
 
+        if self._is_service_session() and self._has_desktop_task():
+            try:
+                subprocess.run(
+                    ["schtasks", "/End", "/TN", "SuperLoggerV11Desktop"],
+                    creationflags=CREATE_NO_WINDOW,
+                    capture_output=True,
+                    timeout=5,
+                    check=False,
+                )
+            except Exception:
+                pass
+
         with self._child_lock:
             proc = self._child
             self._child = None
-        if proc is None:
-            return
-        try:
-            proc.wait(timeout=grace_sec)
-        except subprocess.TimeoutExpired:
-            if os.name == "nt":
-                subprocess.run(
-                    ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
-                    creationflags=CREATE_NO_WINDOW,
-                    check=False,
-                )
-            else:
-                proc.kill()
+        if proc is not None:
+            try:
+                proc.wait(timeout=grace_sec)
+            except subprocess.TimeoutExpired:
+                if os.name == "nt":
+                    subprocess.run(
+                        ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                        creationflags=CREATE_NO_WINDOW,
+                        check=False,
+                    )
+                else:
+                    proc.kill()
+
+        deadline = time.time() + 3.0
+        while time.time() < deadline and self.check_agent_health():
+            time.sleep(0.25)
 
     def check_agent_health(self) -> bool:
         try:
@@ -650,14 +720,18 @@ class SupervisorManager:
         self._start_ipc_server()
         self.start_agent()
         while not self._stop_event.is_set():
+            child_dead = False
             with self._child_lock:
-                dead = self._child is not None and self._child.poll() is not None
-            if dead:
-                logger.warning("Agent exited unexpectedly; respawning in 2s...")
-                time.sleep(2.0)
-                if not self._stop_event.is_set():
-                    self.start_agent()
-            self._stop_event.wait(1.5)
+                if self._child is not None and self._child.poll() is not None:
+                    self._child = None
+                    child_dead = True
+            if self.check_agent_health():
+                self._stop_event.wait(3.0)
+                continue
+            if child_dead:
+                logger.warning("Agent exited and :%s is down; recovering...", self.agent_port)
+            self.start_agent()
+            self._stop_event.wait(3.0)
 
     def shutdown(self) -> None:
         self._stop_event.set()

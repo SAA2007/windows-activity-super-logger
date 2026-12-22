@@ -193,7 +193,7 @@ class ConfigManager:
         with self._lock:
             if self.config_path.exists():
                 try:
-                    with open(self.config_path, "r", encoding="utf-8") as f:
+                    with open(self.config_path, "r", encoding="utf-8-sig") as f:
                         loaded = json.load(f)
                     if isinstance(loaded, dict):
                         _deep_merge(self.config, loaded)

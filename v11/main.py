@@ -133,7 +133,7 @@ def create_app(
         bus.unsubscribe("quota_cleaned", _on_quota)
         await storage.stop()
 
-    app = FastAPI(title="Super Logger v11 — Fleet Command Center", version="11.0.0", lifespan=lifespan)
+    app = FastAPI(title="Super Logger v11 — Fleet Command Center", version="11.1.0", lifespan=lifespan)
     app.state.config = cfg
     app.state.bus = bus
     app.state.storage = storage
@@ -167,19 +167,85 @@ def main() -> None:
     if sys.stderr is None:
         sys.stderr = open(os.devnull, "w", encoding="utf-8")
 
+    # 1-Click Portable UX: double-clicking the compiled EXE with no flags opens the Quick Setup wizard
+    if getattr(sys, "frozen", False) and len(sys.argv) == 1:
+        from core.bootstrap import run_gui_setup_wizard
+
+        run_gui_setup_wizard()
+        return
+
     parser = argparse.ArgumentParser(description="Super Logger v11")
     parser.add_argument("--mode", choices=["auto", "owner_hub", "managed_agent", "standalone", "relay-hub"], default="auto")
+    parser.add_argument("--role", choices=["owner_hub", "managed_agent", "standalone"], default="")
+    parser.add_argument("--node-name", default="")
     parser.add_argument("--host", default="")
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--no-capture", action="store_true")
+    parser.add_argument("--enable-input", action="store_true")
+    parser.add_argument("--daemon", action="store_true", help="Run headlessly as background daemon")
+    parser.add_argument("--setup", action="store_true", help="Open Quick Setup & Manager GUI")
+    parser.add_argument("--install", action="store_true", help="Self-install to AppData and start headlessly")
+    parser.add_argument("--uninstall", action="store_true", help="Stop and remove background task/service")
+    parser.add_argument("--purge", action="store_true", help="With --uninstall, also delete local data & config")
+    parser.add_argument("--join", default="", help="sl11-join:// enrollment token")
     parser.add_argument("--import-v10", default="")
     args = parser.parse_args()
 
+    if args.setup:
+        from core.bootstrap import run_gui_setup_wizard
+
+        run_gui_setup_wizard()
+        return
+
+    if args.uninstall:
+        from core.bootstrap import uninstall_single_exe
+
+        res = uninstall_single_exe(purge_data=args.purge)
+        logger.info("Uninstall complete: %s", res)
+        print(res)
+        return
+
+    if args.install:
+        from core.bootstrap import install_single_exe
+
+        chosen_role = args.role or ("managed_agent" if args.join else "owner_hub")
+        res = install_single_exe(
+            role=chosen_role,
+            node_name=args.node_name,
+            join_token=args.join,
+            auto_start=True,
+            enable_capture=(not args.no_capture),
+            enable_input=(args.enable_input or chosen_role == "owner_hub"),
+        )
+        logger.info("Install result: %s", res)
+        print(res)
+        if not res.get("ok"):
+            sys.exit(1)
+        return
+
     enable_per_monitor_dpi_v2()
     cfg = ConfigManager()
-    if args.mode != "auto":
+    if args.role:
+        cfg.set("node.role", args.role)
+    elif args.mode != "auto":
         mapped = "owner_hub" if args.mode == "relay-hub" else args.mode
         cfg.set("node.role", mapped)
+    if args.node_name:
+        cfg.set("node.node_name", args.node_name)
+    if args.join:
+        from core.security import parse_join_token
+
+        parsed = parse_join_token(args.join)
+        cfg.update(
+            {
+                "node": {"role": "managed_agent", "expose_local_ui": False},
+                "network": {"hub_wss_urls": [parsed["hub_wss_url"]]},
+                "auth": {
+                    "enrollment_token": parsed["enrollment_token"],
+                    "owner_public_key_b64": parsed["owner_public_key_b64"],
+                },
+            }
+        )
 
     if args.import_v10:
         tmp_storage = StorageService(cfg)

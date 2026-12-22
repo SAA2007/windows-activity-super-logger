@@ -1,79 +1,110 @@
-# Windows Activity Monitor (Super Logger) — v11.0
+<p align="center">
+  <img src="v11/assets/icon.png" alt="Super Logger v11" width="110">
+</p>
 
-**A personal, hands-off, multi-device Activity Telemetry & Remote Management Suite.**
+<h1 align="center">Windows Activity Super Logger — v11.1</h1>
 
-![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)
-![Platform](https://img.shields.io/badge/Platform-Windows-win)
-![Status](https://img.shields.io/badge/Status-Mainline_%28v11.0%29-brightgreen)
+<p align="center">
+  <strong>A personal, hands-off, multi-device Activity Telemetry &amp; Remote Command Center for Windows.</strong>
+</p>
 
----
-
-## ⚠️ Ethical & Legal Disclaimer
-
-This software is strictly for **self-monitoring**, **personal multi-PC management**, and **consensual parental supervision**. Unauthorized surveillance is strictly prohibited. See [SECURITY.md](SECURITY.md) for details.
-
----
-
-## 🚀 What's New in `v11.0`
-
-- **Pakistan + KSA WAN-Proof Outbound `WSS` Architecture (No Tailscale Needed)**: Pure TLS 1.3 WebSockets over `TCP 443` paired with **`cloudflared --protocol http2`** bypass both Pakistan ISP WireGuard/UDP DPI blocks and KSA Fiber/5G CGNAT with zero port-forwarding.
-- **Asymmetric Owner vs. Managed-Agent Security**: Only the **Owner Hub** holds the Master Password (`PBKDF2-HMAC-SHA256`, optional `TOTP` 2FA), 15-minute Step-Up elevation tokens, and **`Ed25519` Private Signing Key**. Managed PCs hold only a scoped enrollment token + public key and reject unsigned/forged privileged commands with `403`.
-- **Dual-Layer Hands-Off Windows Persistence**:
-  - **Layer 1 (`SuperLoggerV11Svc` — `LocalSystem`)**: 100% Python stdlib supervisor (zero `.pyd` locks), runs at boot before login, executes **Admin/`SYSTEM` PowerShell & CMD commands**, and runs the **8-stage Git OTA Updater + 30s Auto-Rollback** (with a Dashboard Commit Rollback Picker).
-  - **Layer 2 (`SuperLoggerV11Desktop` — Session 1)**: Windowless `pythonw.exe` interactive desktop agent (`Per-Monitor DPI v2`).
-- **Maximum Telemetry + Toggleable Privacy/Game Guardrails**:
-  - 1s continuous `sessions` + `.NET UIAutomation` browser URLs + AFK/lock detection.
-  - Full non-blocking **Keyboard & Mouse Telemetry** (keystroke segments searchable in `keystrokes_fts`, Backspace folding, 6-row keyboard heatmap, 2D mouse move/click heatmaps, DVR mouse trail overlay).
-  - **Taskbar-clock-masked `dHash` deduplication**, multi-monitor (`active` / `all_separate` / `stitched`), **WebP `q=80` + `320px` thumbnails**.
-  - **Toggleable Guardrails** (`privacy_exclusions_enabled` & `fullscreen_game_throttle_enabled`, both `false` by default).
-- **Native Windows `WinRT` OCR (`Windows.Media.Ocr`) + Bounding Boxes**: Persistent warm daemon (zero cold spawn, zero installer) returning normalized `[word, x, y, w, h]` boxes for **Live Text drag-to-copy**, search spotlighting, and permanent **region redaction**.
-- **True SQLite `FTS5` + 3-Stage Self-Cleaning Quota Ring-Buffer**: Sub-10ms search in both plaintext and `SL11` `AES-256-GCM` blind-index encrypted modes. Ages old frames (`Hot WebP` → `Warm 50% WebP` → `Cold Media Prune`) without ever halting capture or losing `sessions`/`OCR`/`FTS5` metadata.
-- **9-Tab Unified ES6 Command Center (`TUI` / `STEALTH` / `OPS` themes)**: Fleet Wall, Console, DVR + `<canvas>` Dual-Track Heatbar, Sessions, Input Heatmaps, FTS5 Search, Live KVM (`RGB` delta WebP + `SendInput` + file transfer), Admin Ops (PowerShell/CMD shell, protected process killer, power actions incl. `Monitor Off` & `RDP→Console tscon`, Git Rollback Picker), and Quota/Config.
+<p align="center">
+  <img alt="License" src="https://img.shields.io/badge/License-Apache_2.0-blue.svg">
+  <img alt="Platform" src="https://img.shields.io/badge/Platform-Windows_10%2F11-0078D4">
+  <img alt="Version" src="https://img.shields.io/badge/Release-v11.1.0-00E5A0">
+  <img alt="Python" src="https://img.shields.io/badge/Python-3.11%2B-3776AB">
+</p>
 
 ---
 
-## 🛠️ Quick Start
+## ⚠️ Ethical & Legal Notice
 
-### 1. Run Locally (Owner Hub)
-```powershell
-cd v11
-pip install -r requirements.txt
-python main.py
-```
-Open **http://127.0.0.1:8110**.
+This software is strictly for **self-monitoring**, **personal multi-PC management**, and **consensual supervision**. It runs without a console/taskbar window while staying transparently visible in Task Manager (`SuperLogger_v11.exe` / `pythonw.exe`), Task Scheduler (`SuperLoggerV11Desktop`), and Services (`SuperLoggerV11Svc`). Never deploy without consent. See [SECURITY.md](SECURITY.md).
 
-### 2. Zero-Press Unattended Setup (KSA Home PC / Secondary Windows PC)
-Click **`[+ ENROLL_PC]`** in the Owner Dashboard to copy a ready-made `sl11-join://` command, or run:
-```powershell
-powershell -ExecutionPolicy Bypass -File .\v11\scripts\install.ps1 -Unattended -Role managed_agent -JoinToken "sl11-join://..." -UnattendedHomePc -SetupCloudflared
-```
+---
 
-### 3. Run Automated Tests (All 4 Phases)
+## ⚡ 1-Click Portable Setup (`SuperLogger_v11.exe`)
+
+The easiest way to run on **any Windows PC** (no Python, no PowerShell, no Git required) is the slim single-file **`SuperLogger_v11.exe`** from the [Releases](https://github.com/SAA2007/windows-activity-super-logger/releases/latest) page.
+
+1. **On your main PC (Owner Hub):**
+   - Double-click **`SuperLogger_v11.exe`** → choose **Owner Hub / Personal Dashboard** → click **INSTALL & START IN BACKGROUND**.
+   - It installs to `%LOCALAPPDATA%\SuperLoggerV11`, sets up auto-start at Windows login, and opens **`http://127.0.0.1:8110`**.
+   - In **`[08] Quota & Config`**, set your **Master Password** (and optional 2FA TOTP).
+   - In **`[00] Fleet Wall`**, toggle **`[TOGGLE CF_HTTP2]`** (requires `cloudflared` on the Hub PC) and click **`[+ ENROLL_PC]`** to copy a `sl11-join://...` token.
+2. **On another Windows PC (with owner's consent):**
+   - Copy the `sl11-join://...` token to the clipboard.
+   - Double-click **`SuperLogger_v11.exe`** → the **Join Token auto-fills from clipboard**!
+   - Pick whether to opt into keyboard/mouse telemetry → click **INSTALL & START IN BACKGROUND**.
+3. **To stop or uninstall anytime:**
+   - Double-click **`SuperLogger_v11.exe`** → click **UNINSTALL / STOP** (optionally delete local data too), or run:
+     ```powershell
+     SuperLogger_v11.exe --uninstall --purge
+     ```
+
+*(You only need to install **once** per PC — it auto-starts on every Windows login.)*
+
+---
+
+## 🚀 Key Capabilities (`v11.1`)
+
+- **WAN-Proof Outbound `WSS` (No Tailscale / VPN Needed)**: Pure TLS 1.3 WebSockets over `TCP 443` + **`cloudflared --protocol http2`** work across ISP UDP/WireGuard DPI blocks and fiber/5G CGNAT with zero port-forwarding.
+- **Asymmetric Security (`Ed25519` + `PBKDF2` + `TOTP`)**: Only the Owner Hub holds the private signing key; managed PCs reject unsigned/replayed privileged commands (`403`).
+- **Dual-Layer Persistence & Zero-Brick OTA**:
+  - **Layer 1 (`SuperLoggerV11Svc` — optional Admin boot service)**: 100% Python stdlib watchdog, Admin/`SYSTEM` PowerShell & CMD runner, and 8-stage Git OTA updater with 30s auto-rollback.
+  - **Layer 2 (`SuperLoggerV11Desktop` — Interactive Session)**: Headless background agent (`Per-Monitor DPI v2`).
+- **Maximum Telemetry + Pure-Pillow Slim Core**:
+  - Continuous 1s `sessions`, `.NET UIAutomation` browser URLs, AFK/lock tracking, searchable keystrokes (`keystrokes_fts`), 6-row keyboard heatmap, and 2D mouse heatmaps.
+  - Taskbar-clock-masked `dHash` deduplication using pure Pillow (zero `cv2`/`numpy` bloat!), WebP `q=80` + `320px` thumbnails, and toggleable privacy/game guardrails (`false` by default).
+- **Native Windows `WinRT` OCR (`Windows.Media.Ocr`) + Bounding Boxes**: Zero-install warm daemon returning `[word, x, y, w, h]` boxes for **Live Text drag-to-copy**, search spotlighting, and permanent region redaction.
+- **True SQLite `FTS5` + 3-Stage Quota Ring-Buffer**: Sub-10ms search in plaintext or `SL11` `AES-256-GCM` blind-index encrypted modes, plus FFmpeg (or pure-Python MJPEG AVI fallback) DVR replay export.
+- **9-Tab ES6 Command Center (`TUI` / `STEALTH` / `OPS`)**: Fleet Wall, Console, DVR + Dual-Track Heatbar, Sessions, Input Heatmaps, FTS5 Search, Live KVM (`RGB` delta WebP + `SendInput` + file transfer), Admin Ops (PowerShell/CMD shell, protected process killer, power actions incl. `Monitor Off` & `tscon`, Git Rollback Picker), and Quota/Config.
+
+---
+
+## 🛠️ Developer / Git Setup (Source Mode)
+
+> **Why `main` branch and `v11/` folder?** `main` is the single default Git branch, and `v11/` holds the active application source while `versions/` preserves legacy snapshots (`v0.1` → `v10.0-unified`).
+
 ```powershell
+# Run locally from source
+.\start.bat
+# or
+cd v11 && pip install -r requirements.txt && python main.py
+
+# Build the slim single-file portable EXE (v11\dist\SuperLogger_v11.exe)
+.\build.bat
+
+# Full source install (optional Admin PowerShell for boot-level SuperLoggerV11Svc)
+powershell -ExecutionPolicy Bypass -File .\v11\scripts\install.ps1 -Unattended -Role owner_hub
+
+# Run automated test suite
 python -m unittest discover -s v11/tests -p "test_*.py" -v
 ```
 
 ---
 
-## 📂 Project Structure & Git Time-Machine
+## 📂 Repository Structure
 
 ```text
-/ (Root)
-├── v11/ .................. Current Mainline (v11.0 Multi-Device Fleet)
-│   ├── supervisor.py ..... Stdlib-only watchdog, Admin shell & OTA rollback
-│   ├── service_host.py ... Native pywin32 LocalSystem Windows Service
-│   ├── main.py ........... FastAPI + WebSocket server entrypoint
-│   ├── core/ ............. paths, config, crypto (SL11 GCM), security (Ed25519/TOTP), win32_utils
-│   ├── services/ ......... storage (FTS5/WebP), quota, ocr (WinRT), telemetry, capture, kvm, fleet_hub/agent
+/ (main branch)
+├── v11/ .................. Current Mainline (v11.1 Multi-Device Fleet)
+│   ├── main.py ........... FastAPI/WS server, CLI & 1-click GUI trigger
+│   ├── supervisor.py ..... Stdlib-only watchdog, Admin shell & Git OTA rollback
+│   ├── service_host.py ... Optional LocalSystem Windows Service host
+│   ├── core/ ............. paths, config, crypto (SL11 GCM), security (Ed25519), bootstrap (GUI)
+│   ├── services/ ......... storage (FTS5/WebP/AVI), quota, ocr (WinRT), telemetry, capture, kvm, fleet
 │   ├── web/ .............. REST/WS API & 9-tab ES6 Command Center SPA
-│   ├── scripts/ .......... install.ps1 & uninstall.ps1
+│   ├── assets/ ........... Branded icon.ico, icon.png & Windows version metadata
+│   ├── scripts/ .......... install.ps1, uninstall.ps1 & make_assets.py
 │   └── tests/ ............ Phase 1–4 automated test suites
-├── SECURITY.md ........... Ethical guidelines & privacy details
-└── versions/ ............. Archived legacy versions (v0.1 → v10.0-unified)
+├── build.bat / start.bat . Convenience forwarders to v11/
+├── SECURITY.md ........... Ethical policy & v11.1 security model
+└── versions/ ............. Archived legacy snapshots (v0.1 → v10.0-unified)
 ```
 
-Runtime data (`**/data/`, `**/config.json`, `**/secrets/`, `*.log`, `*.db`, `*.webp`, `*.sl11`) is strictly `.gitignore`d so Git commits, tags (`v9.0-archive`, `v10.0-stable`, `v10.0-archived`, `v11.0-phase1..3`, `v11.0.0`), and OTA rollbacks never touch captured data or keys.
+Runtime files (`**/data/`, `**/config.json`, `**/secrets/`, `*.log`, `*.db*`, `*.webp`, `*.sl11`, `*.exe`, `dist/`, `build/`) are strictly `.gitignore`d.
 
 ## 📜 License
 
-Licensed under the Apache 2.0 License. See [LICENSE](LICENSE) for details.
+Licensed under the Apache 2.0 License. See [LICENSE](LICENSE).
