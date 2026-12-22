@@ -4,11 +4,30 @@ from __future__ import annotations
 
 import ctypes
 import logging
+import re
 import sys
 from ctypes import wintypes
 from typing import Any, Dict, List
 
 logger = logging.getLogger(__name__)
+
+_PASSWORD_MANAGER_PROCS = frozenset(
+    {
+        "bitwarden.exe",
+        "1password.exe",
+        "keepass.exe",
+        "keepassxc.exe",
+        "lastpass.exe",
+        "dashlane.exe",
+        "credentialuibroker.exe",
+    }
+)
+_PRIVATE_TITLE_RE = re.compile(
+    r"(?i)(\bInPrivate\b|\bIncognito\b|\bPrivate Browsing\b|\bTor Browser\b)"
+)
+_PRIVATE_URL_RE = re.compile(
+    r"(?i)^(chrome|edge|brave)://(settings/passwords|wallet/passwords)"
+)
 
 IS_WINDOWS = sys.platform == "win32"
 
@@ -213,3 +232,109 @@ def is_fullscreen_3d_active() -> bool:
         return False
     except Exception:
         return False
+
+
+def get_monitor_index_for_hwnd(hwnd: int, monitors: List[Dict[str, Any]]) -> int:
+    """Return 1-based monitor index containing the center of *hwnd*."""
+    if not monitors:
+        return 1
+    if not IS_WINDOWS or win32gui is None or not hwnd:
+        return int(monitors[0].get("index", 1))
+    try:
+        left, top, right, bottom = win32gui.GetWindowRect(hwnd)
+        cx = (left + right) // 2
+        cy = (top + bottom) // 2
+        for m in monitors:
+            if (
+                m["left"] <= cx < m["left"] + m["width"]
+                and m["top"] <= cy < m["top"] + m["height"]
+            ):
+                return int(m["index"])
+        # Fallback to nearest monitor center
+        best = min(
+            monitors,
+            key=lambda m: (cx - (m["left"] + m["width"] / 2)) ** 2
+            + (cy - (m["top"] + m["height"] / 2)) ** 2,
+        )
+        return int(best["index"])
+    except Exception:
+        return int(monitors[0].get("index", 1))
+
+
+def get_monitor_for_point(
+    x: int, y: int, monitors: List[Dict[str, Any]]
+) -> Dict[str, Any]:
+    """Map desktop coordinates (x, y) to monitor_id and normalized [0..1] coordinates."""
+    if not monitors:
+        return {
+            "monitor_id": 1,
+            "x_norm": 0.0,
+            "y_norm": 0.0,
+        }
+    target = monitors[0]
+    for m in monitors:
+        if (
+            m["left"] <= x < m["left"] + m["width"]
+            and m["top"] <= y < m["top"] + m["height"]
+        ):
+            target = m
+            break
+    x_norm = max(0.0, min(1.0, (float(x) - float(target["left"])) / max(1.0, float(target["width"]))))
+    y_norm = max(0.0, min(1.0, (float(y) - float(target["top"])) / max(1.0, float(target["height"]))))
+    return {
+        "monitor_id": int(target.get("index", 1)),
+        "x_norm": x_norm,
+        "y_norm": y_norm,
+    }
+
+
+def evaluate_guardrails(
+    config, win_info: Dict[str, Any], url: str = ""
+) -> Dict[str, Any]:
+    """Evaluate optional/toggleable privacy & fullscreen-game guardrails."""
+    result: Dict[str, Any] = {
+        "excluded": False,
+        "action": "none",
+        "reason": "",
+        "throttle_game": False,
+    }
+
+    priv_on = bool(config.get("guardrails.privacy_exclusions_enabled", False))
+    game_on = bool(config.get("guardrails.fullscreen_game_throttle_enabled", False))
+
+    if priv_on:
+        proc = str(win_info.get("process_name") or "")
+        proc_lower = proc.lower()
+        title = str(win_info.get("title") or "")
+        hwnd = int(win_info.get("hwnd") or 0)
+        url_str = str(url or "")
+        action = str(config.get("guardrails.exclusion_action", "metadata_only"))
+        if action not in ("metadata_only", "skip_all"):
+            action = "metadata_only"
+
+        if bool(config.get("guardrails.skip_password_managers", True)) and proc_lower in _PASSWORD_MANAGER_PROCS:
+            result.update({"excluded": True, "action": action, "reason": f"password_manager:{proc}"})
+        elif bool(config.get("guardrails.skip_private_browsing", True)) and (
+            _PRIVATE_TITLE_RE.search(title) or _PRIVATE_URL_RE.search(url_str)
+        ):
+            result.update({"excluded": True, "action": action, "reason": "private_browsing"})
+        elif bool(config.get("guardrails.skip_drm_windows", True)) and is_window_drm_protected(hwnd):
+            result.update({"excluded": True, "action": action, "reason": "drm_protected"})
+        else:
+            combined = f"{proc} | {title} | {url_str}"
+            for pattern in config.get("guardrails.custom_exclusion_regexes", []) or []:
+                pat = str(pattern or "").strip()
+                if not pat:
+                    continue
+                try:
+                    if re.search(pat, combined, re.IGNORECASE):
+                        result.update({"excluded": True, "action": action, "reason": f"regex:{pat}"})
+                        break
+                except re.error:
+                    continue
+
+    if game_on and is_fullscreen_3d_active():
+        result["throttle_game"] = True
+
+    return result
+

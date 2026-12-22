@@ -1624,3 +1624,195 @@ class StorageService:
             dst_conn.commit()
 
         return {"imported": imported, "skipped": skipped, "missing_files": missing_files}
+
+    # ------------------------------------------------------------------
+    # Input Heatmap, DVR Trail Overlay & System Metrics Queries
+    # ------------------------------------------------------------------
+    def get_keyboard_heatmap(
+        self, start_ts: Optional[float] = None, end_ts: Optional[float] = None
+    ) -> Dict[str, Any]:
+        where = []
+        params: List[Any] = []
+        if start_ts is not None:
+            where.append("end_ts >= ?")
+            params.append(float(start_ts))
+        if end_ts is not None:
+            where.append("start_ts <= ?")
+            params.append(float(end_ts))
+        where_sql = f"WHERE {' AND '.join(where)}" if where else ""
+
+        key_counter: Counter = Counter()
+        app_counter: Counter = Counter()
+        with self._get_conn() as conn:
+            rows = conn.execute(
+                f"SELECT process_name, key_counts_json, total_keys FROM keystroke_segments {where_sql}",
+                params,
+            ).fetchall()
+
+        for r in rows:
+            proc = self.crypto.decrypt_string(r["process_name"] or "") or "Unknown"
+            app_counter[proc] += int(r["total_keys"] or 0)
+            try:
+                counts = json.loads(r["key_counts_json"] or "{}")
+                for k, v in counts.items():
+                    key_counter[str(k)] += int(v)
+            except Exception:
+                continue
+
+        return {
+            "key_counts": dict(key_counter),
+            "total_keys": sum(key_counter.values()),
+            "top_typing_apps": [
+                {"process_name": p, "keys": c} for p, c in app_counter.most_common(12)
+            ],
+        }
+
+    def get_mouse_heatmap(
+        self,
+        start_ts: Optional[float] = None,
+        end_ts: Optional[float] = None,
+        monitor_id: Optional[int] = None,
+        grid_w: int = 64,
+        grid_h: int = 36,
+    ) -> Dict[str, Any]:
+        gw = max(8, min(160, int(grid_w)))
+        gh = max(6, min(120, int(grid_h)))
+        move_grid = [[0] * gw for _ in range(gh)]
+        click_grid = [[0] * gw for _ in range(gh)]
+        buttons: Counter = Counter()
+        total_clicks = 0
+        total_moves = 0
+        total_scrolls = 0
+
+        where = []
+        params: List[Any] = []
+        if start_ts is not None:
+            where.append("timestamp >= ?")
+            params.append(float(start_ts))
+        if end_ts is not None:
+            where.append("timestamp <= ?")
+            params.append(float(end_ts))
+        if monitor_id is not None:
+            where.append("monitor_id = ?")
+            params.append(int(monitor_id))
+        where_sql = f"WHERE {' AND '.join(where)}" if where else ""
+
+        with self._get_conn() as conn:
+            rows = conn.execute(
+                f"SELECT event_type, x_norm, y_norm, button, points_zlib FROM mouse_events {where_sql}",
+                params,
+            ).fetchall()
+
+        for r in rows:
+            ev = r["event_type"]
+            if ev == "click":
+                gx = max(0, min(gw - 1, int(float(r["x_norm"] or 0.0) * gw)))
+                gy = max(0, min(gh - 1, int(float(r["y_norm"] or 0.0) * gh)))
+                click_grid[gy][gx] += 1
+                total_clicks += 1
+                buttons[str(r["button"] or "left")] += 1
+            elif ev == "scroll":
+                total_scrolls += 1
+            elif ev == "move_batch" and r["points_zlib"]:
+                try:
+                    pts = json.loads(zlib.decompress(bytes(r["points_zlib"])).decode("utf-8"))
+                    for pt in pts:
+                        if len(pt) >= 3:
+                            gx = max(0, min(gw - 1, int(float(pt[1]) * gw)))
+                            gy = max(0, min(gh - 1, int(float(pt[2]) * gh)))
+                            move_grid[gy][gx] += 1
+                            total_moves += 1
+                except Exception:
+                    continue
+
+        return {
+            "grid_w": gw,
+            "grid_h": gh,
+            "move_grid": move_grid,
+            "click_grid": click_grid,
+            "total_clicks": total_clicks,
+            "total_moves": total_moves,
+            "total_scrolls": total_scrolls,
+            "buttons": dict(buttons),
+        }
+
+    def get_dvr_input_overlay(
+        self,
+        start_ts: float,
+        end_ts: float,
+        monitor_id: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        trail: List[List[float]] = []
+        clicks: List[Dict[str, Any]] = []
+        where_m = ["timestamp >= ? AND timestamp <= ?"]
+        params_m: List[Any] = [float(start_ts), float(end_ts)]
+        if monitor_id is not None:
+            where_m.append("monitor_id = ?")
+            params_m.append(int(monitor_id))
+
+        with self._get_conn() as conn:
+            m_rows = conn.execute(
+                f"SELECT timestamp, event_type, x_norm, y_norm, button, points_zlib FROM mouse_events WHERE {' AND '.join(where_m)} ORDER BY timestamp ASC",
+                params_m,
+            ).fetchall()
+            k_rows = conn.execute(
+                """
+                SELECT start_ts, end_ts, text_content, total_keys
+                FROM keystroke_segments
+                WHERE end_ts >= ? AND start_ts <= ?
+                ORDER BY start_ts ASC
+                """,
+                (float(start_ts), float(end_ts)),
+            ).fetchall()
+
+        for r in m_rows:
+            if r["event_type"] == "click":
+                clicks.append(
+                    {
+                        "ts": float(r["timestamp"]),
+                        "x_norm": float(r["x_norm"] or 0.0),
+                        "y_norm": float(r["y_norm"] or 0.0),
+                        "button": str(r["button"] or "left"),
+                    }
+                )
+            elif r["event_type"] == "move_batch" and r["points_zlib"]:
+                try:
+                    pts = json.loads(zlib.decompress(bytes(r["points_zlib"])).decode("utf-8"))
+                    for pt in pts:
+                        if len(pt) >= 3 and start_ts <= float(pt[0]) <= end_ts:
+                            trail.append([float(pt[0]), float(pt[1]), float(pt[2])])
+                except Exception:
+                    continue
+
+        keystrokes = [
+            {
+                "start_ts": float(r["start_ts"]),
+                "end_ts": float(r["end_ts"]),
+                "text": self.crypto.decrypt_string(r["text_content"] or ""),
+                "total_keys": int(r["total_keys"] or 0),
+            }
+            for r in k_rows
+        ]
+        return {
+            "mouse_trail": trail,
+            "clicks": clicks,
+            "keystrokes": keystrokes,
+        }
+
+    def get_activity_buckets(self, start_ts: float, end_ts: float) -> List[Dict[str, Any]]:
+        b_start = (int(start_ts) // 60) * 60
+        b_end = (int(end_ts) // 60) * 60
+        with self._get_conn() as conn:
+            rows = conn.execute(
+                "SELECT * FROM activity_buckets WHERE bucket_ts >= ? AND bucket_ts <= ? ORDER BY bucket_ts ASC",
+                (b_start, b_end),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def get_recent_system_metrics(self, limit: int = 120) -> List[Dict[str, Any]]:
+        with self._get_conn() as conn:
+            rows = conn.execute(
+                "SELECT * FROM system_metrics ORDER BY timestamp DESC LIMIT ?",
+                (max(1, min(1440, int(limit))),),
+            ).fetchall()
+        return [dict(r) for r in reversed(rows)]
