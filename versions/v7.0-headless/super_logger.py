@@ -193,8 +193,9 @@ def track_mouse():
         if cfg.get("log_mouse", True):
             ts = time.time()
             pos = m.position
-            mouse_buffer.append((ts, pos))
-            last_mouse_pos = pos
+            if pos is not None:
+                mouse_buffer.append((ts, pos))
+                last_mouse_pos = pos
         time.sleep(0.5)
 
 def start_listeners():
@@ -268,7 +269,7 @@ class CaptureWorker(threading.Thread):
 
     def capture_and_save(self, dt):
         try: monitor = self.sct.monitors[1]; sshot = self.sct.grab(monitor)
-        except Exception as e: logging.exception(e); return
+        except Exception as e: logging.warning(f"Capture failed: {e}"); return
 
         img = Image.frombytes("RGB", (sshot.width, sshot.height), sshot.rgb)
         overlay_img = img.convert("RGBA")

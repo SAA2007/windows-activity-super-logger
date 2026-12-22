@@ -18,6 +18,7 @@ class CaptureManager:
         self.ocr = ocr_manager
         self.running = False
         self.paused = False
+        self.suspend_until = 0
         
         # Buffers
         self.key_queue = queue.Queue()
@@ -60,7 +61,12 @@ class CaptureManager:
 
     def resume(self):
         self.paused = False
+        self.suspend_until = 0
         logging.info("Capture resumed.")
+
+    def suspend(self, seconds):
+        self.suspend_until = time.time() + seconds
+        logging.info(f"Capture suspended for {seconds} seconds.")
 
     def _normalize_key(self, key):
         key_str = ""
@@ -165,7 +171,8 @@ class CaptureManager:
     def _screenshot_loop(self):
         with mss.mss() as sct:
             while self.running:
-                if self.paused:
+                now = time.time()
+                if self.paused or now < self.suspend_until:
                     time.sleep(1)
                     continue
 
@@ -180,8 +187,8 @@ class CaptureManager:
                 if wait_time > 0:
                     time.sleep(wait_time)
                 
-                # Re-check paused after sleep
-                if self.paused: continue
+                # Re-check paused/suspended after sleep
+                if self.paused or time.time() < self.suspend_until: continue
 
                 if self._get_free_space_gb() < self.config.get("min_free_space_gb", 10):
                     logging.warning("Low disk space. Pausing capture.")
@@ -241,35 +248,9 @@ class CaptureManager:
         if self.config.get("draw_timestamp"):
             ts_text = datetime.fromtimestamp(current_ts).strftime("%Y-%m-%d %H:%M:%S")
             draw.text((10, 10), ts_text, fill="red", font=font)
-
-        # Mouse Trail (Adaptive) - REMOVED for "Pure" images (Client-side rendering)
-        # interval = self.config.get("screenshot_interval", 10)
-        # trail_duration = min(interval, 10)
-        # 
-        # trail = [pos for t, x, y in self.recent_mouse if current_ts - t < trail_duration for pos in [(x, y)]]
-        # 
-        # if len(trail) > 1:
-        #     for i in range(len(trail) - 1):
-        #         start = trail[i]
-        #         end = trail[i+1]
-        #         alpha = int(50 + (205 * (i / len(trail))))
-        #         draw.line([start, end], fill=(0, 255, 0, alpha), width=3)
-        #     
-        #     last_pos = trail[-1]
-        #     r = 5
-        #     draw.ellipse((last_pos[0]-r, last_pos[1]-r, last_pos[0]+r, last_pos[1]+r), fill=(255, 0, 0, 255))
-
-        # Keys
-        start_time = self.last_screenshot_time
-        if start_time == 0: start_time = current_ts - 5
-        
-        keys_in_interval = [k for t, k in self.recent_keys if start_time < t <= current_ts]
-        
-        if keys_in_interval:
-            keys_text = " ".join(keys_in_interval)
-            bbox = draw.textbbox((10, img.height - 40), f"Keys: {keys_text}", font=font)
-            draw.rectangle((bbox[0]-5, bbox[1]-5, bbox[2]+5, bbox[3]+5), fill=(0, 0, 0, 128))
-            draw.text((10, img.height - 40), f"Keys: {keys_text}", fill="yellow", font=font)
+            
+        # Keystroke drawing has been completely removed.
+        # "Pure" screenshots are saved; UI reads keys from DB.
 
     def _get_free_space_gb(self):
         try:

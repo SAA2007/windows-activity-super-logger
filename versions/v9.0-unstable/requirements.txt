@@ -1,0 +1,9 @@
+fastapi==0.111.0
+uvicorn==0.30.1
+pydantic==2.7.4
+pydantic-settings==2.3.4
+Pillow==10.3.0
+pytesseract==0.3.10
+pycryptodome==3.20.0
+pywin32==306
+SQLAlchemy==2.0.30

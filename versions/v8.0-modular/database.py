@@ -16,6 +16,9 @@ class DatabaseManager:
         conn = self.get_connection()
         cursor = conn.cursor()
         
+        # Enable WAL mode for concurrency
+        cursor.execute("PRAGMA journal_mode=WAL;")
+        
         # Events table (Key/Mouse/Window)
         cursor.execute('''
             CREATE TABLE IF NOT EXISTS events (
@@ -105,3 +108,35 @@ class DatabaseManager:
         conn.execute("UPDATE screenshots SET ocr_text = ?, ocr_processed = 1 WHERE id = ?", (text, screenshot_id))
         conn.commit()
         conn.close()
+
+    def search_ocr_smart(self, query):
+        conn = self.get_connection()
+        conn.row_factory = sqlite3.Row
+        
+        # Search screenshots for the query text
+        # Join with events table to get the active window title at that time
+        sql = """
+            SELECT s.timestamp, s.filepath, s.ocr_text,
+                   (SELECT e.data FROM events e 
+                    WHERE e.type='window' AND e.timestamp <= s.timestamp 
+                    ORDER BY e.timestamp DESC LIMIT 1) as window_title
+            FROM screenshots s
+            WHERE s.ocr_text LIKE ?
+            ORDER BY s.timestamp DESC
+        """
+        
+        like_query = f"%{query}%"
+        rows = conn.execute(sql, (like_query,)).fetchall()
+        conn.close()
+        
+        results = []
+        for r in rows:
+            results.append({
+                "timestamp": r["timestamp"],
+                "filepath": r["filepath"],
+                "text": r["ocr_text"],
+                "window_title": r["window_title"] or "Unknown"
+            })
+            
+        return results
+

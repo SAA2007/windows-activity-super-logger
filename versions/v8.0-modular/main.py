@@ -68,7 +68,7 @@ def main():
     capture = CaptureManager(config, db) # Init without OCR first
     ocr = OCRManager(config, db, capture)
     capture.ocr = ocr # Link OCR to Capture
-    webui = WebUIManager(config, db, ocr)
+    webui = WebUIManager(config, db, ocr, capture)
 
     # Start Capture
     capture.start()

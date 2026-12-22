@@ -1,23 +1,40 @@
-
-# Binaries and Executables
+# Binaries, Builds & Virtual Environments
 *.exe
 *.dll
 *.so
 *.dylib
-
-# Python
+*.spec
+.venv/
+venv/
+dist/
+build/
 __pycache__/
 *.py[cod]
 *$py.class
 
-# Logs and Data
-*.log
-export_*/
-data/
-*.db
-*.sqlite
+# Runtime Configs, Keys & Secrets (track templates only)
+**/config.json
+**/config.corrupt.*.json
+!**/config.example.json
+**/secrets/
+**/ota_state.json
+**/command_audit.jsonl
 
-# Media
+# Logs, Databases & Captured Media
+*.log
+*.log.*
+export_*/
+**/data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.png
+*.webp
+!**/web/static/**/*.png
+!**/web/static/**/*.webp
+*.enc
+*.sl11
 *.mp4
 *.avi
 *.mov

@@ -61,7 +61,7 @@ class OCRManager:
         try:
             conn = self.db.get_connection()
             total_screenshots = conn.execute("SELECT COUNT(*) FROM screenshots").fetchone()[0]
-            total_indexed = conn.execute("SELECT COUNT(*) FROM ocr_text").fetchone()[0]
+            total_indexed = conn.execute("SELECT COUNT(*) FROM screenshots WHERE ocr_processed = 1").fetchone()[0]
             conn.close()
         except:
             total_screenshots = 0
@@ -107,11 +107,10 @@ class OCRManager:
         try:
             # Get screenshots that need indexing
             query = """
-                SELECT s.timestamp, s.filename 
-                FROM screenshots s 
-                LEFT JOIN ocr_text o ON s.timestamp = o.timestamp 
-                WHERE o.timestamp IS NULL
-                ORDER BY s.timestamp DESC
+                SELECT timestamp, filepath 
+                FROM screenshots 
+                WHERE ocr_processed = 0
+                ORDER BY timestamp DESC
             """
             
             rows = conn.execute(query).fetchall()

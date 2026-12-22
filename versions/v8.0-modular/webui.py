@@ -1,17 +1,18 @@
 from flask import Flask, render_template_string, request, send_file, jsonify, session, redirect, url_for
 import os
+import sqlite3
 import logging
 import tkinter as tk
 from tkinter import filedialog
 from datetime import datetime
 from functools import wraps
-from functools import wraps
 
 class WebUIManager:
-    def __init__(self, config, db_manager, ocr_manager=None):
+    def __init__(self, config, db_manager, ocr_manager=None, capture_manager=None):
         self.config = config
         self.db = db_manager
         self.ocr = ocr_manager
+        self.capture = capture_manager
         self.app = Flask(__name__)
         self.app.secret_key = os.urandom(24) # Secure random key for sessions
         self.app.jinja_env.filters['timestamp_to_time'] = lambda ts: datetime.fromtimestamp(ts).strftime('%H:%M:%S')
@@ -180,8 +181,37 @@ class WebUIManager:
                             <a href="/config">⚙️ Configuration</a>
                         </nav>
                     </div>
-                    <p>Status: <span style="color: #4caf50;">Running</span></p>
+                    <div class="card" style="margin-top: 20px; text-align: left;">
+                        <h3>System Controls</h3>
+                        <div style="display: flex; gap: 10px; margin-top: 10px;">
+                            <button onclick="suspend(10)" style="background: var(--accent-color); color: white; border: none; padding: 10px 15px; cursor: pointer; border-radius: 4px;">⏸️ Suspend 10m</button>
+                            <button onclick="suspend(60)" style="background: var(--accent-color); color: white; border: none; padding: 10px 15px; cursor: pointer; border-radius: 4px;">⏸️ Suspend 1h</button>
+                            <button onclick="shutdown()" style="background: #ff4d4d; color: white; border: none; padding: 10px 15px; cursor: pointer; border-radius: 4px;">🛑 Shutdown</button>
+                        </div>
+                    </div>
                 </div>
+                
+                <script>
+                    function suspend(mins) {
+                        if(confirm('Suspend tracking for ' + mins + ' minutes?')) {
+                            fetch('/api/suspend', {
+                                method: 'POST',
+                                headers: {'Content-Type': 'application/json'},
+                                body: JSON.stringify({minutes: mins})
+                            }).then(r => r.json()).then(d => alert(d.success ? 'Suspended!' : 'Failed'));
+                        }
+                    }
+                    function shutdown() {
+                        if(confirm('Are you sure you want to shutdown Super Logger completely?')) {
+                            fetch('/api/shutdown', {method: 'POST'})
+                            .then(() => {
+                                document.body.innerHTML = '<h2 style="text-align:center;margin-top:50px;">Super Logger has been shut down. You can close this window.</h2>';
+                            }).catch(() => {
+                                document.body.innerHTML = '<h2 style="text-align:center;margin-top:50px;">Super Logger has been shut down. You can close this window.</h2>';
+                            });
+                        }
+                    }
+                </script>
             </body>
             </html>
             """, theme_css=self.THEME_CSS, theme_js=self.THEME_JS)
@@ -309,15 +339,35 @@ class WebUIManager:
                     .container { max-width: 100%; flex: 1; display: flex; flex-direction: column; }
                     .card { background: var(--card-bg); padding: 20px; border-radius: 8px; margin-bottom: 20px; }
                     nav a { margin-right: 15px; text-decoration: none; color: var(--link-color); }
-                    #timeline-container { flex: 1; position: relative; overflow: hidden; background: var(--input-bg); border: 1px solid var(--border-color); border-radius: 4px; }
-                    canvas { display: block; }
-                    #tooltip { position: absolute; background: rgba(0,0,0,0.8); color: white; padding: 5px 10px; border-radius: 4px; pointer-events: none; display: none; font-size: 0.9em; z-index: 100; }
+                    #timeline-container { 
+                        flex: 1; 
+                        overflow-y: auto; 
+                        background: var(--card-bg); 
+                        border-radius: 8px; 
+                        padding: 20px; 
+                        box-shadow: 0 4px 6px rgba(0,0,0,0.1); 
+                    }
+                    .timeline-block {
+                        display: flex;
+                        align-items: center;
+                        padding: 10px;
+                        margin-bottom: 10px;
+                        background: var(--input-bg);
+                        border-left: 5px solid var(--accent-color);
+                        border-radius: 4px;
+                        cursor: pointer;
+                        transition: background 0.2s;
+                    }
+                    .timeline-block:hover { background: var(--hover-bg); }
+                    .time-range { font-weight: bold; width: 160px; color: var(--link-color); }
+                    .app-name { flex: 1; font-size: 1.1em; }
+                    .duration { color: #888; font-size: 0.9em; }
                 </style>
             </head>
             <body>
                 {{ theme_js|safe }}
                 <div class="container">
-                    <h1>Timeline (WIP)</h1>
+                    <h1>Activity Timeline (Last 24h)</h1>
                     <div class="card">
                         <nav>
                             <a href="/">Home</a>
@@ -330,20 +380,46 @@ class WebUIManager:
                         </nav>
                     </div>
                     <div id="timeline-container">
-                        <canvas id="timeline-canvas"></canvas>
-                        <div id="tooltip"></div>
+                        <div id="loading">Loading timeline data...</div>
                     </div>
                 </div>
                 <script>
-                    const canvas = document.getElementById('timeline-canvas');
-                    const ctx = canvas.getContext('2d');
-                    const container = document.getElementById('timeline-container');
-                    const tooltip = document.getElementById('tooltip');
-                    
-                    // Simple placeholder for now
-                    ctx.fillStyle = '#888';
-                    ctx.font = '20px Arial';
-                    ctx.fillText('Timeline visualization coming soon...', 50, 50);
+                    function formatTime(ts) {
+                        return new Date(ts * 1000).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'});
+                    }
+                    function formatDuration(seconds) {
+                        if (seconds < 60) return seconds.toFixed(0) + 's';
+                        let m = Math.floor(seconds / 60);
+                        if (m < 60) return m + 'm';
+                        let h = Math.floor(m / 60);
+                        m = m % 60;
+                        return h + 'h ' + m + 'm';
+                    }
+
+                    fetch('/api/timeline')
+                        .then(r => r.json())
+                        .then(data => {
+                            const container = document.getElementById('timeline-container');
+                            if(!data || data.length === 0) {
+                                container.innerHTML = '<div style="padding:20px; color:#888;">No activity logged in the last 24 hours.</div>';
+                                return;
+                            }
+                            
+                            let html = '';
+                            // Group small blocks or just show all
+                            data.reverse().forEach(block => {
+                                const duration = block.end - block.start;
+                                if(duration < 5) return; // Skip sub-5-second blips
+                                
+                                html += `
+                                <div class="timeline-block" onclick="window.location.href='/viewer?ts=' + ${block.start}">
+                                    <div class="time-range">${formatTime(block.start)} - ${formatTime(block.end)}</div>
+                                    <div class="app-name">${block.app || 'Unknown'}</div>
+                                    <div class="duration">${formatDuration(duration)}</div>
+                                </div>`;
+                            });
+                            container.innerHTML = html;
+                        });
                 </script>
             </body>
             </html>
@@ -511,6 +587,15 @@ class WebUIManager:
                         <input type="number" id="fps-input" value="10" min="1" max="60" style="width:50px">
                     </div>
                     
+                    <div class="control-group">
+                        <label>Trail Thick:</label>
+                        <input type="range" id="trail-thick" min="1" max="20" value="{{ trail_thickness }}" style="width:60px" oninput="redrawCanvas()">
+                    </div>
+                    <div class="control-group">
+                        <label>Trail Opac:</label>
+                        <input type="range" id="trail-opac" min="10" max="255" value="{{ trail_min_opacity }}" style="width:60px" oninput="redrawCanvas()">
+                    </div>
+                    
                     <label style="display:flex; align-items:center; gap:5px; cursor:pointer;">
                         <input type="checkbox" id="loop-check"> Loop
                     </label>
@@ -530,6 +615,10 @@ class WebUIManager:
                         </div>
                         <div id="metadata" style="display:none"></div>
                     </div>
+                    <div id="keystrokes-panel" style="width: 250px; background: var(--card-bg); border-left: 1px solid var(--border-color); padding: 15px; overflow-y: auto; flex-shrink: 0;">
+                        <h3 style="margin-top:0; border-bottom:1px solid var(--border-color); padding-bottom:10px; font-size:1em;">Keystrokes</h3>
+                        <div id="keys-content" style="font-family: monospace; white-space: pre-wrap; color: var(--link-color); font-size: 1.1em; line-height: 1.5;"></div>
+                    </div>
                 </div>
 
                 <div id="bottom-controls">
@@ -545,13 +634,15 @@ class WebUIManager:
                     let isPlaying = false;
                     let playInterval = null;
                     
-                    // Configs from backend
-                    const TRAIL_THICKNESS = {{ trail_thickness }};
-                    const TRAIL_MIN_OPACITY = {{ trail_min_opacity }};
-
-                    // Load FPS from local storage
+                    // Load configs from local storage (or fallback to backend defaults)
                     const savedFps = localStorage.getItem('viewer_fps');
                     if(savedFps) document.getElementById('fps-input').value = savedFps;
+                    
+                    const savedThick = localStorage.getItem('viewer_trail_thick');
+                    if(savedThick) document.getElementById('trail-thick').value = savedThick;
+
+                    const savedOpac = localStorage.getItem('viewer_trail_opac');
+                    if(savedOpac) document.getElementById('trail-opac').value = savedOpac;
                     
                     document.getElementById('fps-input').addEventListener('change', (e) => {
                         localStorage.setItem('viewer_fps', e.target.value);
@@ -560,6 +651,16 @@ class WebUIManager:
                             startPlay();
                         }
                     });
+
+                    function redrawCanvas() {
+                        localStorage.setItem('viewer_trail_thick', document.getElementById('trail-thick').value);
+                        localStorage.setItem('viewer_trail_opac', document.getElementById('trail-opac').value);
+                        if(currentIndex >= 0 && currentIndex < items.length) {
+                            const item = items[currentIndex];
+                            const canvas = document.getElementById('mouse-canvas');
+                            drawMouseTrail(item.mouse_trail, canvas);
+                        }
+                    }
 
                     async function loadRange() {
                         const sDate = document.getElementById('start-date').value;
@@ -574,7 +675,11 @@ class WebUIManager:
                         
                         // Convert to timestamps
                         const startTs = new Date(`${sDate}T${sTime}`).getTime() / 1000;
-                        const endTs = new Date(`${eDate}T${eTime}`).getTime() / 1000;
+                        
+                        // Fix edge case: Pad end time with 59 seconds if only HH:MM is provided
+                        let eTimeStr = eTime;
+                        if(eTimeStr.length === 5) eTimeStr += ":59";
+                        const endTs = new Date(`${eDate}T${eTimeStr}`).getTime() / 1000;
                         
                         if(endTs <= startTs) {
                             alert("End time must be after start time.");
@@ -648,18 +753,20 @@ class WebUIManager:
                         const path = item.filename || item.filepath;
                         img.src = `/api/image?path=${encodeURIComponent(path)}`;
                         
-                        // Update Metadata (Keys)
-                        const meta = document.getElementById('metadata');
-                        const date = new Date(item.timestamp * 1000);
-                        let keysHtml = '';
+                        // Update Keystrokes Panel
+                        const keysDiv = document.getElementById('keys-content');
                         if(item.keys && item.keys.length > 0) {
-                            keysHtml = `<div style="margin-top:5px; color:#aaf;">Keys: ${item.keys.join(' ')}</div>`;
+                            keysDiv.innerHTML = item.keys.join(' ');
+                        } else {
+                            keysDiv.innerHTML = '<span style="color:#888; font-style:italic;">No keys logged.</span>';
                         }
                         
+                        // Metadata Box (Window title only)
+                        const meta = document.getElementById('metadata');
+                        const date = new Date(item.timestamp * 1000);
                         meta.innerHTML = `
                             <strong>${date.toLocaleString()}</strong><br>
-                            ${item.window_title || 'Unknown App'}<br>
-                            ${keysHtml}
+                            ${item.window_title || 'Unknown App'}
                         `;
                         meta.style.display = 'block';
                         
@@ -667,39 +774,40 @@ class WebUIManager:
                         document.getElementById('timeline').value = idx;
                     }
                     
-                    function drawMouseTrail(points, canvas) {
-                        if(!points || points.length === 0) return;
+                    function drawMouseTrail(pointsStrList, canvas) {
                         const ctx = canvas.getContext('2d');
                         ctx.clearRect(0, 0, canvas.width, canvas.height);
+                        if(!pointsStrList || pointsStrList.length < 2) return;
                         
-                        ctx.lineWidth = TRAIL_THICKNESS;
+                        const thick = parseInt(document.getElementById('trail-thick').value) || 5;
+                        const minOpac = parseInt(document.getElementById('trail-opac').value) || 50;
+                        
+                        // Parse "x,y" strings
+                        const pts = pointsStrList.map(s => {
+                            const p = s.split(',');
+                            return {x: parseInt(p[0]), y: parseInt(p[1])};
+                        });
+                        
+                        ctx.lineWidth = thick;
                         ctx.lineCap = 'round';
                         ctx.lineJoin = 'round';
                         
-                        // Draw segments with fading opacity
-                        for (let i = 0; i < points.length - 1; i++) {
-                            const pt1 = points[i].split(',').map(Number);
-                            const pt2 = points[i+1].split(',').map(Number);
-                            
+                        for(let i=0; i<pts.length-1; i++) {
                             ctx.beginPath();
-                            ctx.moveTo(pt1[0], pt1[1]);
-                            ctx.lineTo(pt2[0], pt2[1]);
+                            ctx.moveTo(pts[i].x, pts[i].y);
+                            ctx.lineTo(pts[i+1].x, pts[i+1].y);
                             
-                            // Opacity increases towards the end
-                            // Map i (0 to len) to (min_opacity to 1.0)
-                            const progress = i / points.length;
-                            const minOp = TRAIL_MIN_OPACITY / 100.0;
-                            const opacity = minOp + (progress * (1.0 - minOp));
-
-                            ctx.strokeStyle = `rgba(255, 0, 0, ${opacity})`;
+                            // Fade effect
+                            const alpha = minOpac + ((255 - minOpac) * (i / pts.length));
+                            ctx.strokeStyle = `rgba(0, 255, 0, ${alpha / 255})`;
                             ctx.stroke();
                         }
                         
-                        // Draw dot at end
-                        const last = points[points.length-1].split(',').map(Number);
-                        ctx.fillStyle = 'red';
+                        // End dot
+                        const last = pts[pts.length-1];
                         ctx.beginPath();
-                        ctx.arc(last[0], last[1], TRAIL_THICKNESS + 2, 0, Math.PI * 2);
+                        ctx.fillStyle = 'red';
+                        ctx.arc(last.x, last.y, thick, 0, 2*Math.PI);
                         ctx.fill();
                     }
 
@@ -1120,6 +1228,24 @@ class WebUIManager:
                 logging.error(f"API Image Error serving {decoded_path}: {e}")
                 return f"Error serving image: {e}", 500
 
+        @self.app.route("/api/shutdown", methods=["POST"])
+        @self._login_required
+        def api_shutdown():
+            logging.info("Shutdown requested via Web UI.")
+            if self.capture: self.capture.stop()
+            if self.ocr: self.ocr.stop_indexing()
+            os._exit(0)
+            return jsonify({"success": True})
+
+        @self.app.route("/api/suspend", methods=["POST"])
+        @self._login_required
+        def api_suspend():
+            data = request.json
+            mins = data.get("minutes", 10)
+            if self.capture:
+                self.capture.suspend(mins * 60)
+            return jsonify({"success": True})
+
         @self.app.route("/api/screenshots")
         @self._login_required
         def api_screenshots():
@@ -1127,6 +1253,7 @@ class WebUIManager:
             end = request.args.get("end")
             
             conn = self.db.get_connection()
+            conn.row_factory = sqlite3.Row
             try:
                 if start and end:
                     # Filter by range
@@ -1170,7 +1297,7 @@ class WebUIManager:
             
             conn = self.db.get_connection()
             try:
-                rows = conn.execute("SELECT filename FROM screenshots WHERE timestamp BETWEEN ? AND ? ORDER BY timestamp ASC", (start, end)).fetchall()
+                rows = conn.execute("SELECT filepath FROM screenshots WHERE timestamp BETWEEN ? AND ? ORDER BY timestamp ASC", (start, end)).fetchall()
             finally:
                 conn.close()
                 

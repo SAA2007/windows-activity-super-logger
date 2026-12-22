@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Super Logger V9</title>
+    <!-- Modern Font -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600&display=swap" rel="stylesheet">
+    <!-- Main CSS -->
+    <link rel="stylesheet" href="index.css">
+</head>
+<body>
+    <div class="background-animation"></div>
+    
+    <div class="container">
+        <header class="glass-header">
+            <h1>Activity Monitor <span>V9</span></h1>
+            <p>Encrypted. Secure. Modular.</p>
+        </header>
+
+        <main>
+            <div class="controls glass-panel">
+                <button id="refreshBtn" class="btn primary">Refresh Logs</button>
+                <div class="status-indicator">
+                    <span class="dot active"></span> Live Tracking
+                </div>
+            </div>
+
+            <div class="log-grid" id="logGrid">
+                <!-- Log cards will be injected here via JS -->
+            </div>
+        </main>
+    </div>
+
+    <!-- Modal for viewing full screenshots -->
+    <div id="imageModal" class="modal">
+        <span class="close-modal" id="closeModal">&times;</span>
+        <img class="modal-content" id="modalImage">
+        <div id="modalCaption"></div>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>
