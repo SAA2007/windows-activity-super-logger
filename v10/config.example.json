@@ -1,0 +1,22 @@
+{
+    "base_folder": "",
+    "prompt_first_run": false,
+    "webui_host": "0.0.0.0",
+    "webui_port": 8000,
+    "auth_enabled": false,
+    "webui_username": "admin",
+    "webui_password": "admin",
+    "capture_interval_sec": 10,
+    "min_free_space_gb": 5.0,
+    "retention_days": 30,
+    "draw_timestamp": false,
+    "enable_ocr": true,
+    "ocr_realtime": true,
+    "auto_install_tesseract": true,
+    "ocr_workers": 1,
+    "tesseract_cmd": "",
+    "encryption_enabled": false,
+    "encryption_password": "",
+    "encryption_key": "",
+    "encryption_salt": ""
+}

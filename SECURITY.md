@@ -17,15 +17,13 @@
 **Consent is not optional. It is a legal and ethical requirement.**
 
 ## 🔒 Data Privacy & Encryption
->
-> [!WARNING]
-> This application currently stores data in **PLAINTEXT** or standard **SQLite** databases.
 
-- **Screenshots**: Stored as standard image files on the local disk.
-- **Keylogs/Mouse Data**: Stored in a local `logger.db` SQLite database.
-- **Encryption**: **NOT IMPLEMENTED**. Anyone with physical access to the machine can read these logs.
+> [!NOTE]
+> Starting in **v10**, storage encryption is **configurable**:
+> - **Default Mode (`encryption_enabled: false`)**: Stores screenshots as `.png` files and activity metadata in a local `logger.db` SQLite database with FTS5 full-text indexing for fast search and MP4 replay export.
+> - **Encrypted Mode (`encryption_enabled: true`)**: Encrypts screenshots (`.enc`) and sensitive database fields at rest using **AES-256-CBC** (with PBKDF2-derived or persisted 256-bit keys).
 
-**Recommendation**: Use Full Disk Encryption (e.g., BitLocker, Veracrypt) on the host machine to protect the stored data generally.
+**Recommendation**: Even when app-level encryption is enabled, use Full Disk Encryption (e.g., BitLocker, VeraCrypt) on the host machine and restrict physical/network access to the storage directory.
 
 ## 🛡️ Vulnerability Reporting
 
@@ -33,7 +31,7 @@ This project is open-source and maintained by the community.
 If you discover a security vulnerability (e.g., remote code execution in the WebUI, privilege escalation), please report it responsibly:
 
 1. Do **NOT** open a public GitHub issue.
-2. Email the maintainers directly (insert contact if available) or create a draft security advisory.
+2. Email the maintainers directly or create a draft security advisory.
 3. Allow 90 days for a fix before public disclosure.
 
 ## Disclaimer of Liability

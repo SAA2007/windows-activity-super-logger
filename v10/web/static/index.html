@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SL//v10 — Activity Telemetry &amp; DVR Console</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="index.css">
+</head>
+<body class="theme-tui">
+    <div class="background-animation"></div>
+
+    <!-- Login Overlay (when auth_enabled is true) -->
+    <div id="loginOverlay" class="login-overlay hidden">
+        <div class="glass-panel login-card">
+            <h2 style="font-family:var(--font-mono); margin-bottom:0.25rem;">SL//<span>v10</span>_AUTH</h2>
+            <p class="subtitle" style="margin-bottom:1rem;">CREDENTIALS REQUIRED</p>
+            <form id="loginForm">
+                <div class="form-group">
+                    <label>USERNAME</label>
+                    <input type="text" id="loginUser" required autocomplete="username">
+                </div>
+                <div class="form-group">
+                    <label>PASSWORD</label>
+                    <input type="password" id="loginPass" required autocomplete="current-password">
+                </div>
+                <div id="loginError" class="error-msg hidden">ACCESS_DENIED: Invalid credentials</div>
+                <button type="submit" class="btn primary full-width">[AUTHENTICATE]</button>
+            </form>
+        </div>
+    </div>
+
+    <div class="app-shell">
+        <!-- Top Header & Navigation -->
+        <header class="glass-header top-nav">
+            <div class="brand-group">
+                <div class="brand-logo">SL//10</div>
+                <div>
+                    <h1>SUPER_LOGGER <span>v10</span></h1>
+                    <p class="subtitle" id="headerFolderInfo">INIT_STORAGE...</p>
+                </div>
+            </div>
+
+            <nav class="nav-tabs" id="navTabs">
+                <button class="nav-tab active" data-tab="dashboard">[01] Console</button>
+                <button class="nav-tab" data-tab="viewer">[02] DVR Replay</button>
+                <button class="nav-tab" data-tab="timeline">[03] Timeline</button>
+                <button class="nav-tab" data-tab="search">[04] OCR Search</button>
+                <button class="nav-tab" data-tab="summary">[05] Telemetry</button>
+                <button class="nav-tab" data-tab="export">[06] Archive</button>
+                <button class="nav-tab" data-tab="settings">[07] Config</button>
+            </nav>
+
+            <div class="header-right">
+                <div class="theme-switcher" title="Switch Hacker / Minimalist Theme">
+                    <button class="theme-btn active" data-theme="tui">TUI</button>
+                    <button class="theme-btn" data-theme="stealth">STEALTH</button>
+                    <button class="theme-btn" data-theme="ops">OPS</button>
+                </div>
+                <button id="remoteUrlBadge" class="badge" style="cursor:pointer;" title="Click to copy Remote LAN URL">LAN: ...</button>
+                <button id="autoRefreshBtn" class="btn secondary small" title="Toggle live UI auto-refresh">AUTO_SYNC: ON</button>
+                <span id="encryptionBadge" class="badge" title="Storage Mode">STD_FTS</span>
+                <div class="status-pill" id="statusPill">
+                    <span class="dot active" id="statusDot"></span>
+                    <span id="statusLabel">LIVE</span>
+                </div>
+                <button id="logoutBtn" class="btn danger-outline small hidden">LOGOUT</button>
+            </div>
+        </header>
+
+        <!-- System Telemetry & Control Strip -->
+        <section class="glass-panel control-strip">
+            <div class="quick-metrics">
+                <div class="metric-chip">
+                    <span class="metric-label">CAPTURES:</span>
+                    <strong id="metricTotalCaptures">0</strong>
+                </div>
+                <div class="metric-chip">
+                    <span class="metric-label">OCR_INDEXED:</span>
+                    <strong id="metricOcrIndexed">0 / 0</strong>
+                </div>
+                <div class="metric-chip">
+                    <span class="metric-label">FREE_DISK:</span>
+                    <strong id="metricFreeDisk">-- GB</strong>
+                </div>
+                <div class="metric-chip">
+                    <span class="metric-label">ACTIVE_PROC:</span>
+                    <strong id="metricLastApp">--</strong>
+                </div>
+            </div>
+
+            <div class="action-buttons">
+                <button id="captureNowBtn" class="btn primary small">[+ CAPTURE_NOW]</button>
+                <button id="pauseResumeBtn" class="btn secondary small">[PAUSE]</button>
+                <button id="suspend10Btn" class="btn secondary small">[SUSPEND_10M]</button>
+                <button id="suspend60Btn" class="btn secondary small">[SUSPEND_1H]</button>
+                <button id="shutdownBtn" class="btn danger-outline small">[KILL_SERVER]</button>
+            </div>
+        </section>
+
+        <!-- TAB 1: DUAL-MODE CONSOLE DASHBOARD -->
+        <main id="tab-dashboard" class="tab-view active">
+            <div class="glass-panel filter-bar">
+                <div class="filter-group">
+                    <div class="theme-switcher" title="Toggle Split Terminal Inspector vs. Thumbnail Contact-Sheet Grid">
+                        <button id="modeSplitBtn" class="theme-btn active">◫ SPLIT_INSPECTOR</button>
+                        <button id="modeGridBtn" class="theme-btn">⊞ THUMB_GRID</button>
+                    </div>
+                    <input type="text" id="dashAppFilter" placeholder="Filter proc / window title... (Press / to focus)">
+                    <input type="date" id="dashDateFilter">
+                    <button id="dashFilterBtn" class="btn secondary small">FILTER</button>
+                    <button id="dashClearFilterBtn" class="btn ghost small">RESET</button>
+                </div>
+                <div class="filter-group">
+                    <span id="dashCountLabel" class="muted-text">0 records (↑/↓ or J/K to navigate)</span>
+                    <button id="refreshLogsBtn" class="btn primary small">↻ SYNC</button>
+                </div>
+            </div>
+
+            <!-- MODE A: SPLIT-PANE TERMINAL INSPECTOR (Default) -->
+            <div id="dashSplitView" class="dash-split-workspace">
+                <div class="glass-panel tui-table-wrap">
+                    <table class="tui-table">
+                        <thead>
+                            <tr>
+                                <th style="width:68px;">#ID</th>
+                                <th style="width:92px;">TIME</th>
+                                <th style="width:155px;">PROCESS</th>
+                                <th>WINDOW_TITLE</th>
+                                <th style="width:70px;">OCR</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tuiLogTableBody"></tbody>
+                    </table>
+                </div>
+
+                <!-- Sticky Right-Hand Live Inspector HUD -->
+                <aside class="glass-panel inspector-hud" id="inspectorHud">
+                    <div class="inspector-header">
+                        <div style="min-width:0; flex:1;">
+                            <div style="display:flex; align-items:center; gap:0.45rem; margin-bottom:0.2rem;">
+                                <span id="inspBadgeId" class="proc-tag">#--</span>
+                                <span id="inspProcess" class="mono-text" style="font-weight:700;">NO_SELECTION</span>
+                            </div>
+                            <div id="inspTitle" class="log-title" style="color:var(--text-secondary);">Select any row on the left (or press ↑/↓)</div>
+                        </div>
+                        <span id="inspTime" class="muted-text">--:--:--</span>
+                    </div>
+
+                    <div class="inspector-shot-frame" id="inspShotFrame" title="Click to open fullscreen screenshot">
+                        <img id="inspImage" src="" alt="Screenshot Preview" class="hidden">
+                        <div id="inspEmptyShot" class="muted-text">NO_SIGNAL</div>
+                    </div>
+
+                    <div>
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.3rem;">
+                            <span class="muted-text">EXTRACTED_OCR_BUFFER:</span>
+                            <button id="inspCopyOcrBtn" class="btn ghost tiny">[COPY_OCR]</button>
+                        </div>
+                        <div id="inspOcrText" class="inspector-ocr-box">No OCR text extracted for this frame.</div>
+                    </div>
+
+                    <div style="display:flex; gap:0.45rem;">
+                        <button id="inspOpenDvrBtn" class="btn primary small" style="flex:1; justify-content:center;">▶ SCRUB IN DVR REPLAY</button>
+                        <button id="inspFullscreenBtn" class="btn secondary small">[⛶ FULLSCREEN]</button>
+                    </div>
+                </aside>
+            </div>
+
+            <!-- MODE B: CONTACT-SHEET THUMBNAIL GRID -->
+            <div id="logGrid" class="log-grid hidden"></div>
+
+            <div class="pagination-bar" id="dashPagination">
+                <button id="dashPrevBtn" class="btn secondary small">◀ NEWER</button>
+                <span id="dashPageInfo" class="muted-text">PAGE 1</span>
+                <button id="dashNextBtn" class="btn secondary small">OLDER ▶</button>
+            </div>
+        </main>
+
+        <!-- TAB 2: DVR / REWIND-STYLE REPLAY VIEWER -->
+        <main id="tab-viewer" class="tab-view">
+            <div class="glass-panel filter-bar">
+                <div class="filter-group">
+                    <span class="muted-text">RANGE_PRESET:</span>
+                    <div class="theme-switcher" id="dvrPresetGroup">
+                        <button class="theme-btn" data-range="15m">15M</button>
+                        <button class="theme-btn" data-range="1h">1H</button>
+                        <button class="theme-btn" data-range="6h">6H</button>
+                        <button class="theme-btn" data-range="24h">24H</button>
+                        <button class="theme-btn active" data-range="all">ALL_LATEST</button>
+                        <button class="theme-btn" data-range="custom">CUSTOM</button>
+                    </div>
+
+                    <!-- Collapsible Custom Range Inputs -->
+                    <div id="dvrCustomRangeBox" class="filter-group hidden">
+                        <input type="date" id="viewerStartDate">
+                        <input type="time" id="viewerStartTime" value="00:00">
+                        <span class="muted-text">→</span>
+                        <input type="date" id="viewerEndDate">
+                        <input type="time" id="viewerEndTime" value="23:59">
+                        <button id="viewerLoadBtn" class="btn primary small">LOAD</button>
+                    </div>
+                </div>
+
+                <div class="filter-group">
+                    <span class="muted-text">SPEED:</span>
+                    <div class="speed-group" id="dvrSpeedGroup">
+                        <button class="speed-btn" data-fps="2">0.5x</button>
+                        <button class="speed-btn" data-fps="4">1x</button>
+                        <button class="speed-btn active" data-fps="8">2x</button>
+                        <button class="speed-btn" data-fps="15">5x</button>
+                        <button class="speed-btn" data-fps="30">10x</button>
+                    </div>
+                    <input type="hidden" id="viewerFps" value="8">
+                    <label class="checkbox-label">
+                        <input type="checkbox" id="viewerLoop" checked> LOOP
+                    </label>
+                    <button id="viewerExportMp4Btn" class="btn accent small">[🎬 EXPORT_MP4]</button>
+                </div>
+            </div>
+
+            <div class="dvr-workspace">
+                <!-- Left: Theater Stage + Activity Heatbar Scrubber -->
+                <div class="glass-panel dvr-stage-panel">
+                    <div class="dvr-canvas-wrap" id="dvrCanvasWrap">
+                        <img id="viewerImage" src="" alt="DVR Stage">
+                        <div class="dvr-hud-top">
+                            <div id="viewerOverlayMeta" class="dvr-hud-pill">READY</div>
+                            <div id="viewerPositionLabel" class="dvr-hud-pill">0 / 0</div>
+                        </div>
+                    </div>
+
+                    <!-- Interactive App-Color Activity Heatbar Scrubber -->
+                    <div class="heatbar-container">
+                        <div class="heatbar-header">
+                            <span id="heatbarHoverInfo">ACTIVITY_HEATBAR // Click or drag to scrub frames (Keys: SPACE Play/Pause, ←/→ Step, F Fullscreen)</span>
+                            <span id="heatbarTimeSpan">--</span>
+                        </div>
+                        <div class="heatbar-track" id="dvrHeatbar"></div>
+                    </div>
+
+                    <!-- Transport Scrubber Bar -->
+                    <div class="dvr-transport-bar">
+                        <div class="filter-group">
+                            <button id="viewerFirstBtn" class="btn secondary small" title="First Frame (Home)">⏮</button>
+                            <button id="viewerPrevBtn" class="btn secondary small" title="Previous Frame (← or J)">◀ PREV</button>
+                            <button id="viewerPlayBtn" class="btn primary small" title="Play / Pause (Space)">▶ PLAY</button>
+                            <button id="viewerNextBtn" class="btn secondary small" title="Next Frame (→ or K)">NEXT ▶</button>
+                            <button id="viewerLastBtn" class="btn secondary small" title="Latest Frame (End)">⏭</button>
+                        </div>
+                        <input type="range" id="viewerScrubber" class="dvr-scrubber" min="0" max="0" value="0">
+                        <button id="viewerFullscreenBtn" class="btn secondary small" title="Fullscreen Stage (F)">[⛶ STAGE]</button>
+                    </div>
+                </div>
+
+                <!-- Right: Synchronized Frame OCR Inspector + Frame Index -->
+                <aside class="dvr-side-panel">
+                    <div class="glass-panel dvr-ocr-card">
+                        <div style="display:flex; justify-content:space-between; align-items:center;">
+                            <span class="mono-text" style="color:var(--accent-primary); font-weight:700;">FRAME_OCR_READOUT</span>
+                            <button id="dvrCopyOcrBtn" class="btn ghost tiny">[COPY]</button>
+                        </div>
+                        <div id="dvrFrameOcrBox" class="dvr-ocr-text">Select or play a frame to inspect extracted screen text...</div>
+                    </div>
+
+                    <div class="glass-panel dvr-frames-card">
+                        <div class="sidebar-header">
+                            <span>FRAME_INDEX</span>
+                            <span>(<span id="viewerFrameCount">0</span>)</span>
+                        </div>
+                        <div class="viewer-frame-list" id="viewerFrameList"></div>
+                    </div>
+                </aside>
+            </div>
+        </main>
+
+        <!-- TAB 3: TIMELINE -->
+        <main id="tab-timeline" class="tab-view">
+            <div class="glass-panel filter-bar">
+                <div class="filter-group">
+                    <label class="muted-text">DATE:</label>
+                    <input type="date" id="timelineDateInput">
+                    <button id="timelineLoadDateBtn" class="btn primary small">LOAD_DATE</button>
+                    <button id="timelineLast24Btn" class="btn secondary small">LAST_24H</button>
+                </div>
+                <span class="muted-text">Click any activity block to scrub in DVR Replay</span>
+            </div>
+
+            <div class="glass-panel timeline-list" id="timelineContainer">
+                <div class="empty-state">LOADING_TIMELINE...</div>
+            </div>
+        </main>
+
+        <!-- TAB 4: OCR SEARCH -->
+        <main id="tab-search" class="tab-view">
+            <div class="glass-panel ocr-control-card">
+                <div class="ocr-header-row">
+                    <div>
+                        <h3 class="mono-text" style="color:var(--accent-primary);">TESSERACT_OCR_ENGINE</h3>
+                        <p class="muted-text" id="ocrEngineStatusText">Checking Tesseract status...</p>
+                    </div>
+                    <div class="filter-group">
+                        <label class="checkbox-label">
+                            <input type="checkbox" id="ocrRealtimeToggle">
+                            <span>REALTIME_OCR ("OCR As You Go")</span>
+                        </label>
+                        <button id="ocrInstallBtn" class="btn accent small hidden">[⬇️ AUTO_INSTALL_TESSERACT]</button>
+                        <button id="ocrStartBatchBtn" class="btn primary small">[⚡ INDEX_UNPROCESSED]</button>
+                        <button id="ocrStopBatchBtn" class="btn danger-outline small hidden">[STOP_INDEXING]</button>
+                    </div>
+                </div>
+                <div class="progress-track">
+                    <div id="ocrProgressBar" class="progress-fill" style="width: 0%;"></div>
+                </div>
+            </div>
+
+            <div class="glass-panel search-box-panel">
+                <div class="search-inputs-row">
+                    <input type="text" id="searchQueryInput" placeholder="Query OCR buffer, window titles, or process names..." class="search-main-input">
+                    <input type="date" id="searchStartDate" title="Start Date">
+                    <input type="date" id="searchEndDate" title="End Date">
+                    <button id="searchRunBtn" class="btn primary">[🔍 EXECUTE_QUERY]</button>
+                </div>
+                <div class="search-history-row">
+                    <span class="muted-text">RECENT_QUERIES:</span>
+                    <div id="searchHistoryPills" class="pills-wrap"></div>
+                    <button id="searchClearHistoryBtn" class="btn ghost tiny">CLEAR</button>
+                </div>
+                <div id="searchStatsText" class="muted-text" style="margin-top:8px;"></div>
+            </div>
+
+            <div id="searchResultsList" class="search-results-grid"></div>
+
+            <div class="pagination-bar hidden" id="searchPagination">
+                <button id="searchPrevPageBtn" class="btn secondary small">◀ PREV</button>
+                <span id="searchPageInfo" class="muted-text">PAGE 1 OF 1</span>
+                <button id="searchNextPageBtn" class="btn secondary small">NEXT ▶</button>
+            </div>
+        </main>
+
+        <!-- TAB 5: SUMMARY & ANALYTICS -->
+        <main id="tab-summary" class="tab-view">
+            <div class="glass-panel filter-bar">
+                <div class="filter-group">
+                    <label class="muted-text">WINDOW:</label>
+                    <select id="summaryDaysSelect">
+                        <option value="1">LAST 24 HOURS</option>
+                        <option value="7" selected>LAST 7 DAYS</option>
+                        <option value="30">LAST 30 DAYS</option>
+                        <option value="365">LAST 365 DAYS</option>
+                    </select>
+                    <button id="summaryRefreshBtn" class="btn primary small">↻ REFRESH</button>
+                </div>
+                <div id="summaryStorageStats" class="muted-text"></div>
+            </div>
+
+            <div class="summary-grid">
+                <div class="glass-panel summary-card">
+                    <h3>TOP_PROCESSES (BY ACTIVE TIME)</h3>
+                    <div id="summaryAppsChart" class="bars-container"></div>
+                </div>
+
+                <div class="glass-panel summary-card">
+                    <h3>TOP_WINDOW_TITLES</h3>
+                    <div id="summaryWindowsList" class="bars-container"></div>
+                </div>
+            </div>
+
+            <div class="glass-panel summary-card" style="margin-top: 0.65rem;">
+                <h3>24H_TEMPORAL_DISTRIBUTION</h3>
+                <div id="summaryHourlyChart" class="hourly-chart"></div>
+            </div>
+        </main>
+
+        <!-- TAB 6: EXPORT & BACKUP -->
+        <main id="tab-export" class="tab-view">
+            <div class="summary-grid">
+                <div class="glass-panel summary-card">
+                    <h3>📦 ARCHIVE_EXPORT (ZIP + SQLITE_BACKUP)</h3>
+                    <p class="muted-text" style="margin-bottom: 1rem;">
+                        Package screenshot folders for a date range along with a live, lock-safe SQLite database backup (<code>logger.db</code>).
+                    </p>
+                    <div class="form-group">
+                        <label>START_DATE</label>
+                        <input type="date" id="exportStartDate">
+                    </div>
+                    <div class="form-group">
+                        <label>END_DATE</label>
+                        <input type="date" id="exportEndDate">
+                    </div>
+                    <div class="form-group">
+                        <label class="checkbox-label">
+                            <input type="checkbox" id="exportIncludeDb" checked>
+                            <span>INCLUDE_SQLITE_DB (<code>logger.db</code>)</span>
+                        </label>
+                    </div>
+                    <button id="exportDownloadZipBtn" class="btn primary">[💾 DOWNLOAD_ARCHIVE_ZIP]</button>
+                </div>
+
+                <div class="glass-panel summary-card">
+                    <h3>🧹 RETENTION_PURGE</h3>
+                    <p class="muted-text" style="margin-bottom: 1rem;">
+                        Purge screenshot directories and database records older than the specified retention threshold.
+                    </p>
+                    <div class="form-group">
+                        <label>RETENTION_DAYS</label>
+                        <input type="number" id="cleanupDaysInput" value="30" min="1" max="3650">
+                    </div>
+                    <button id="runCleanupBtn" class="btn danger-outline">[🗑️ EXECUTE_PURGE]</button>
+                    <div id="cleanupResultMsg" class="muted-text" style="margin-top: 1rem;"></div>
+                </div>
+            </div>
+        </main>
+
+        <!-- TAB 7: SETTINGS / CONFIGURATION -->
+        <main id="tab-settings" class="tab-view">
+            <div class="glass-panel settings-card">
+                <div class="settings-header">
+                    <div>
+                        <h3 class="mono-text" style="color:var(--accent-primary);">⚙️ SYSTEM_CONFIGURATION</h3>
+                        <p class="muted-text">Changes apply live and persist atomically to <code>v10/config.json</code>.</p>
+                    </div>
+                    <button id="saveConfigBtn" class="btn primary">[💾 COMMIT_CONFIG]</button>
+                </div>
+                <div id="configSaveBanner" class="save-banner hidden">CONFIG_COMMITTED: Settings saved and reloaded.</div>
+                <form id="configForm" class="config-grid"></form>
+            </div>
+        </main>
+    </div>
+
+    <!-- Fullscreen Screenshot Modal -->
+    <div id="imageModal" class="modal hidden">
+        <div class="modal-backdrop" id="modalBackdrop"></div>
+        <div class="modal-dialog glass-panel">
+            <div class="modal-header">
+                <div>
+                    <h4 id="modalTitle" class="mono-text">Screenshot</h4>
+                    <span id="modalSubtitle" class="muted-text"></span>
+                </div>
+                <div class="filter-group">
+                    <button id="modalOpenViewerBtn" class="btn primary small">[▶ OPEN_IN_DVR]</button>
+                    <button id="closeModalBtn" class="btn secondary small">[✕ ESC]</button>
+                </div>
+            </div>
+            <div class="modal-body">
+                <img id="modalImage" src="" alt="Screenshot">
+                <div id="modalOcrBox" class="modal-ocr hidden"></div>
+            </div>
+        </div>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>
