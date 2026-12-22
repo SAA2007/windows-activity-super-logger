@@ -33,6 +33,9 @@ export_*/
 *.webp
 !**/web/static/**/*.png
 !**/web/static/**/*.webp
+!**/web/static/**/*.ico
+!**/assets/**/*.png
+!**/assets/**/*.ico
 *.enc
 *.sl11
 *.mp4

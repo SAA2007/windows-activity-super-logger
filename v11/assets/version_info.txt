@@ -1,0 +1,30 @@
+# UTF-8
+VSVersionInfo(
+  ffi=FixedFileInfo(
+    filevers=(11, 0, 1, 0),
+    prodvers=(11, 0, 1, 0),
+    mask=0x3f,
+    flags=0x0,
+    OS=0x40004,
+    fileType=0x1,
+    subtype=0x0,
+    date=(0, 0)
+  ),
+  kids=[
+    StringFileInfo([
+      StringTable(
+        '040904B0',
+        [
+          StringStruct('CompanyName', 'Super Logger Project'),
+          StringStruct('FileDescription', 'Super Logger v11 — Activity Telemetry & Fleet Command Center'),
+          StringStruct('FileVersion', '11.0.1.0'),
+          StringStruct('InternalName', 'SuperLogger_v11'),
+          StringStruct('OriginalFilename', 'SuperLogger_v11.exe'),
+          StringStruct('ProductName', 'Super Logger v11'),
+          StringStruct('ProductVersion', '11.0.1'),
+        ]
+      )
+    ]),
+    VarFileInfo([VarStruct('Translation', [1033, 1200])])
+  ]
+)

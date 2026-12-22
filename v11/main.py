@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import os
 import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -161,6 +162,11 @@ def create_app(
 
 
 def main() -> None:
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")
+
     parser = argparse.ArgumentParser(description="Super Logger v11")
     parser.add_argument("--mode", choices=["auto", "owner_hub", "managed_agent", "standalone", "relay-hub"], default="auto")
     parser.add_argument("--host", default="")
@@ -201,11 +207,22 @@ def main() -> None:
     print(f"  Storage Folder  : {cfg.get('node.base_folder')}")
     print("=" * 66 + "\n")
 
+    is_headless = getattr(sys, "frozen", False) or not getattr(sys.stdout, "isatty", lambda: False)()
+    logger.info("Launching HTTP server on %s:%s (headless=%s, start_bg=%s)", host, port, is_headless, start_bg)
     try:
-        uvicorn.run(app, host=host, port=port, reload=False)
+        uvicorn_kwargs: Dict[str, Any] = {"host": host, "port": port, "reload": False}
+        if is_headless:
+            uvicorn_kwargs["log_config"] = None
+        uvicorn.run(app, **uvicorn_kwargs)
     finally:
         mutex.release()
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except SystemExit:
+        raise
+    except Exception:
+        logger.exception("Fatal startup error in Super Logger v11")
+        raise

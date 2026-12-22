@@ -7,6 +7,7 @@
     [string]$BaseFolder = "",
     [switch]$UnattendedHomePc,
     [switch]$SetupCloudflared,
+    [switch]$UseExe,
     [switch]$DryRun
 )
 
@@ -111,24 +112,38 @@ if ($SetupCloudflared -and -not (Get-Command cloudflared.exe -ErrorAction Silent
     }
 }
 
-# 6. Register Permanent Layer 1 Windows Service (LocalSystem, auto-start at boot)
+# 6. Detect Admin privilege for Layer 1 Service & Scheduled Task RunLevel
+$IsAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+
+# Layer 1: Permanent Windows Service (LocalSystem, auto-start at boot — requires Admin)
 $ServiceHostPy = Join-Path $V11Dir "service_host.py"
-try {
-    & $PythonExe $ServiceHostPy --startup auto install | Out-Null
-    & $PythonExe $ServiceHostPy start | Out-Null
-    Write-Output "Installed & started Windows Service: $ServiceName"
-} catch {
-    Write-Warning "Service registration skipped (run as Administrator for SYSTEM service): $_"
+if ($IsAdmin) {
+    try {
+        & $PythonExe $ServiceHostPy --startup auto install | Out-Null
+        & $PythonExe $ServiceHostPy start | Out-Null
+        Write-Output "Installed & started Windows Service: $ServiceName"
+    } catch {
+        Write-Warning "Service registration failed: $_"
+    }
+} else {
+    Write-Output "INFO: Non-admin shell detected; skipping Layer 1 Windows Service ($ServiceName). Re-run install.ps1 as Administrator later if you want boot-level pre-logon service persistence."
 }
 
-# 7. Register Permanent Layer 2 Interactive Session Task (pythonw, zero console, battery-safe)
-$MainPy = Join-Path $V11Dir "main.py"
-$Action = New-ScheduledTaskAction -Execute $PythonW -Argument "`"$MainPy`"" -WorkingDirectory $V11Dir
+# 7. Register Permanent Layer 2 Interactive Session Task (headless, zero console, battery-safe)
+$ExePath = Join-Path $V11Dir "dist\SuperLogger_v11\SuperLogger_v11.exe"
+if ($UseExe -and (Test-Path $ExePath)) {
+    $Action = New-ScheduledTaskAction -Execute $ExePath -WorkingDirectory (Split-Path -Parent $ExePath)
+    Write-Output "Using compiled headless executable: $ExePath"
+} else {
+    $MainPy = Join-Path $V11Dir "main.py"
+    $Action = New-ScheduledTaskAction -Execute $PythonW -Argument "`"$MainPy`"" -WorkingDirectory $V11Dir
+}
 $Trigger = New-ScheduledTaskTrigger -AtLogOn
 $Settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -MultipleInstances IgnoreNew
-$Principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Highest
+$RunLevel = if ($IsAdmin) { "Highest" } else { "Limited" }
+$Principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel $RunLevel
 Register-ScheduledTask -TaskName $DesktopTaskName -Action $Action -Trigger $Trigger -Settings $Settings -Principal $Principal -Force | Out-Null
-Write-Output "Registered Interactive Task: $DesktopTaskName"
+Write-Output "Registered Interactive Task: $DesktopTaskName (RunLevel=$RunLevel)"
 
 if ($Unattended) {
     Start-ScheduledTask -TaskName $DesktopTaskName -ErrorAction SilentlyContinue

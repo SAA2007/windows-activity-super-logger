@@ -92,7 +92,7 @@ def setup_rotating_logger(
         fh.setFormatter(formatter)
         logger.addHandler(fh)
 
-    if not has_stream:
+    if not has_stream and sys.stderr is not None:
         sh = logging.StreamHandler()
         sh.setLevel(level)
         sh.setFormatter(formatter)
