@@ -7,6 +7,7 @@ This directory contains historical snapshots of the project.
 
 | Version | Original Name | Status | Notes |
 | :--- | :--- | :--- | :--- |
+| **v10.0-unified** | `v10` | Archived (Pre-v11) | Async FastAPI + AES-256-CBC + 7-tab SPA unified single-node release. |
 | **v9.0-unstable** | `v9` | Unstable / Deprecated | Async FastAPI + AES-256 prototype. Archived due to key-persistence bug & missing v8 features. |
 | **v8.0-modular** | `v8_modular` | Deprecated | Modular Flask architecture with Timeline, Replay Viewer, OCR Search, Heatmaps & Export. |
 | **v7.0-headless** | `v7_no_gui` | Deprecated | Command-line only variant. |
