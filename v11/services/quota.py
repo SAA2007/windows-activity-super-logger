@@ -15,13 +15,15 @@ import asyncio
 import io
 import logging
 import os
+import shutil
+import tempfile
 import time
 from pathlib import Path
 from typing import Any, Dict, Optional
 
 from PIL import Image
 
-from core.paths import safe_resolve_under
+from core.paths import RUNTIME_ROOT, safe_resolve_under
 from services.storage import StorageService, _encode_webp
 
 logger = logging.getLogger(__name__)
@@ -197,12 +199,80 @@ class QuotaService:
             _prune_empty_dirs(self.storage.base_folder / "frames")
             _prune_empty_dirs(self.storage.base_folder / "thumbs")
 
+        cleanup_stats = self.cleanup_temp_and_backups()
+
         return {
             "timestamp": time.time(),
             "downsampled": downsampled,
             "pruned": pruned,
             "reclaimed_bytes": reclaimed_bytes,
             "usage_after": usage,
+            "cleanup": cleanup_stats,
+        }
+
+    def cleanup_temp_and_backups(
+        self,
+        max_temp_age_sec: int = 86400,
+        keep_ota_backups: int = 5,
+        max_corrupt_age_sec: int = 7 * 86400,
+        runtime_root: Optional[Path] = None,
+    ) -> Dict[str, int]:
+        """Automatically prune stale export temps, old OTA config backups, and *.exe.old remnants."""
+        now = time.time()
+        root = Path(runtime_root or RUNTIME_ROOT).resolve()
+        temp_removed = 0
+        backups_pruned = 0
+        remnants_removed = 0
+
+        # 1. Stale temp export folders/files (sl11_export_*, sl11_replay_*)
+        tmp_dir = Path(tempfile.gettempdir())
+        for pattern in ("sl11_export_*", "sl11_replay_*"):
+            for entry in tmp_dir.glob(pattern):
+                try:
+                    age = now - entry.stat().st_mtime
+                    if age >= max_temp_age_sec:
+                        if entry.is_dir():
+                            shutil.rmtree(entry, ignore_errors=True)
+                        else:
+                            entry.unlink(missing_ok=True)
+                        temp_removed += 1
+                except OSError:
+                    pass
+
+        # 2. Prune older OTA config backups, keeping newest N
+        backup_dir = root / ".ota_backups"
+        if backup_dir.is_dir():
+            backups = sorted(
+                backup_dir.glob("config_*.json"),
+                key=lambda p: p.stat().st_mtime if p.exists() else 0.0,
+                reverse=True,
+            )
+            for old_bk in backups[max(0, int(keep_ota_backups)):]:
+                try:
+                    old_bk.unlink(missing_ok=True)
+                    backups_pruned += 1
+                except OSError:
+                    pass
+
+        # 3. Clean stale corrupt config backups (>7d) and *.exe.old remnants
+        for old_corrupt in root.glob("config.corrupt.*.json"):
+            try:
+                if (now - old_corrupt.stat().st_mtime) >= max_corrupt_age_sec:
+                    old_corrupt.unlink(missing_ok=True)
+                    remnants_removed += 1
+            except OSError:
+                pass
+        for old_exe in root.glob("*.exe.old"):
+            try:
+                old_exe.unlink(missing_ok=True)
+                remnants_removed += 1
+            except OSError:
+                pass
+
+        return {
+            "temp_removed": temp_removed,
+            "backups_pruned": backups_pruned,
+            "remnants_removed": remnants_removed,
         }
 
     def _downsample_frame_to_warm(self, row) -> Optional[int]:

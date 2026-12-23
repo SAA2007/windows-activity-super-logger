@@ -133,7 +133,7 @@ def create_app(
         bus.unsubscribe("quota_cleaned", _on_quota)
         await storage.stop()
 
-    app = FastAPI(title="Super Logger v11 — Fleet Command Center", version="11.1.0", lifespan=lifespan)
+    app = FastAPI(title="Super Logger v11 — Fleet Command Center", version="11.1.1", lifespan=lifespan)
     app.state.config = cfg
     app.state.bus = bus
     app.state.storage = storage
@@ -224,6 +224,14 @@ def main() -> None:
         return
 
     enable_per_monitor_dpi_v2()
+    if os.name == "nt":
+        try:
+            import ctypes
+
+            # BELOW_NORMAL_PRIORITY_CLASS so foreground apps/games always stay responsive
+            ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), 0x00004000)
+        except Exception:
+            pass
     cfg = ConfigManager()
     if args.role:
         cfg.set("node.role", args.role)

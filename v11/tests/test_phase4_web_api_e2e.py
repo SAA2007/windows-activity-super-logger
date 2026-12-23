@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 import tempfile
 import time
@@ -59,7 +60,7 @@ class TestPhase4WebAPIE2E(unittest.TestCase):
             # 2. Health & Fleet discovery / enrollment
             h = client.get("/api/v11/health").json()
             self.assertTrue(h["healthy"])
-            self.assertEqual(h["version"], "11.1.0")
+            self.assertEqual(h["version"], "11.1.1")
 
             nodes = client.get("/api/v11/fleet/nodes").json()
             self.assertTrue(nodes["ok"])
@@ -67,7 +68,11 @@ class TestPhase4WebAPIE2E(unittest.TestCase):
 
             enroll = client.post("/api/v11/fleet/enroll", json={"public_hub_wss_url": "wss://test.trycloudflare.com/api/v11/fleet/agent-ws"}).json()
             self.assertTrue(enroll["join_token"].startswith("sl11-join://"))
+            self.assertIn("releases/latest/download/SuperLogger_v11.exe", enroll["one_line_exe_cmd"])
+            self.assertIn("--install --join", enroll["one_line_exe_cmd"])
             self.assertIn("-UnattendedHomePc", enroll["unattended_ksa_pc_cmd"])
+            self.assertIn("git clone", enroll["unattended_ksa_pc_cmd"])
+            self.assertIn("--uninstall --purge", enroll["uninstall_cmd"])
 
             # 3. Seed frame, OCR boxes, keystrokes & mouse events
             storage = app.state.storage
@@ -233,6 +238,29 @@ class TestPhase4WebAPIE2E(unittest.TestCase):
         data = Path(vid_path).read_bytes()
         self.assertTrue(data.startswith(b"RIFF") and data[8:12] == b"AVI ")
         Path(vid_path).unlink(missing_ok=True)
+
+        # Verify auto-cleanup of stale OTA backups, corrupt configs & *.exe.old remnants
+        from services.quota import QuotaService
+        bk_dir = self.base / ".ota_backups"
+        bk_dir.mkdir(parents=True, exist_ok=True)
+        for i in range(7):
+            p = bk_dir / f"config_000{i}.json"
+            p.write_text("{}", encoding="utf-8")
+            os.utime(p, (time.time() - (100 - i), time.time() - (100 - i)))
+        old_exe = self.base / "SuperLogger_v11.exe.old"
+        old_exe.write_bytes(b"old")
+        old_corrupt = self.base / "config.corrupt.1000.json"
+        old_corrupt.write_text("{}", encoding="utf-8")
+        os.utime(old_corrupt, (time.time() - 10 * 86400, time.time() - 10 * 86400))
+
+        cstats = QuotaService(self.cfg, storage).cleanup_temp_and_backups(
+            keep_ota_backups=3,
+            runtime_root=self.base,
+        )
+        self.assertEqual(cstats["backups_pruned"], 4)
+        self.assertEqual(cstats["remnants_removed"], 2)
+        self.assertFalse(old_exe.exists())
+        self.assertFalse(old_corrupt.exists())
 
 
 if __name__ == "__main__":

@@ -297,7 +297,9 @@ async function generateEnrollCmd() {
     });
     const d = await res.json();
     $('enrollKsaCmd').value = d.unattended_ksa_pc_cmd || '';
-    $('enrollStdCmd').value = d.standard_install_cmd || '';
+    $('enrollStdCmd').value = d.one_line_exe_cmd || d.standard_install_cmd || '';
+    const un = $('enrollUninstallCmd');
+    if (un) un.value = d.uninstall_cmd || '';
 }
 document.querySelectorAll('.copy-btn').forEach(b => b.addEventListener('click', () => {
     const ta = $(b.dataset.target);

@@ -130,6 +130,18 @@ def configure_node_json(
     return cfg_path
 
 
+def _cleanup_install_remnants(install_dir: Path) -> int:
+    """Remove leftover *.exe.old files left behind by prior in-place EXE updates."""
+    removed = 0
+    for old_file in install_dir.glob("*.exe.old"):
+        try:
+            old_file.unlink()
+            removed += 1
+        except OSError:
+            pass
+    return removed
+
+
 def install_single_exe(
     role: str = "managed_agent",
     node_name: str = "",
@@ -189,6 +201,7 @@ def install_single_exe(
         enable_capture=enable_capture,
         enable_input=enable_input,
     )
+    _cleanup_install_remnants(install_dir)
 
     task_registered = False
     started = False
@@ -235,8 +248,12 @@ Write-Output 'TASK_OK'
     }
 
 
-def uninstall_single_exe(purge_data: bool = False, target_dir: Optional[Path] = None) -> Dict[str, Any]:
-    """Stop & unregister Super Logger v11 background tasks/services and optionally purge data."""
+def uninstall_single_exe(
+    purge_data: bool = False,
+    target_dir: Optional[Path] = None,
+    self_delete: bool = True,
+) -> Dict[str, Any]:
+    """Stop & unregister Super Logger v11 background tasks/services and optionally purge & self-delete."""
     install_dir = Path(target_dir or INSTALL_DIR).resolve()
     my_pid = os.getpid()
 
@@ -256,6 +273,7 @@ Write-Output 'UNINSTALL_OK'
 """
         _run_ps(ps_script, timeout=30)
 
+    scheduled_self_delete = False
     if purge_data:
         for sub in ("data", "logs", "secrets"):
             p = install_dir / sub
@@ -267,8 +285,28 @@ Write-Output 'UNINSTALL_OK'
                 cfg.unlink()
             except OSError:
                 pass
+        _cleanup_install_remnants(install_dir)
 
-    return {"ok": True, "install_dir": str(install_dir), "purged_data": bool(purge_data)}
+        # Only self-delete when targeting the real AppData\Local\SuperLoggerV11 directory
+        if self_delete and os.name == "nt" and install_dir == INSTALL_DIR.resolve():
+            try:
+                cmd = f'ping 127.0.0.1 -n 3 >nul & rmdir /s /q "{install_dir}"'
+                subprocess.Popen(
+                    ["cmd.exe", "/d", "/c", cmd],
+                    creationflags=CREATE_NO_WINDOW,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                scheduled_self_delete = True
+            except Exception:
+                pass
+
+    return {
+        "ok": True,
+        "install_dir": str(install_dir),
+        "purged_data": bool(purge_data),
+        "self_delete_scheduled": scheduled_self_delete,
+    }
 
 
 def run_gui_setup_wizard() -> None:

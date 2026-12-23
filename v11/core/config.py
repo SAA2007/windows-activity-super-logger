@@ -130,7 +130,7 @@ class ConfigManager:
             "capture_browser_urls": True,
             "sanitize_urls": False,
             "capture_audio_sessions": True,
-            "vitals_interval_sec": 5.0,
+            "vitals_interval_sec": 15.0,
         },
         "guardrails": {
             "privacy_exclusions_enabled": False,

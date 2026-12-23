@@ -36,7 +36,7 @@
         "capture_browser_urls": true,
         "sanitize_urls": false,
         "capture_audio_sessions": true,
-        "vitals_interval_sec": 5.0
+        "vitals_interval_sec": 15.0
     },
     "guardrails": {
         "privacy_exclusions_enabled": false,

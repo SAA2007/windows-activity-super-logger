@@ -427,14 +427,27 @@ class FleetHubManager:
             str(self.config.get("auth.enrollment_token")),
             str(self.config.get("auth.owner_public_key_b64")),
         )
-        std_cmd = (
-            f'powershell -ExecutionPolicy Bypass -File .\\v11\\scripts\\install.ps1 '
-            f'-Unattended -Role managed_agent -JoinToken "{join_tok}"'
+        release_exe_url = (
+            "https://github.com/SAA2007/windows-activity-super-logger/releases/latest/download/SuperLogger_v11.exe"
         )
-        home_pc_cmd = f"{std_cmd} -UnattendedHomePc -SetupCloudflared"
+        repo_url = "https://github.com/SAA2007/windows-activity-super-logger.git"
+        one_line_exe_cmd = (
+            f'$d="$env:LOCALAPPDATA\\SuperLoggerV11"; mkdir $d -Force | Out-Null; '
+            f'irm "{release_exe_url}" -OutFile "$d\\SuperLogger_v11.exe"; '
+            f'& "$d\\SuperLogger_v11.exe" --install --join "{join_tok}"'
+        )
+        home_pc_cmd = (
+            f'$r="$env:LOCALAPPDATA\\SuperLoggerV11-repo"; '
+            f'if(Test-Path "$r\\.git"){{git -C $r pull}}else{{git clone "{repo_url}" $r}}; '
+            f'powershell -ExecutionPolicy Bypass -File "$r\\v11\\scripts\\install.ps1" '
+            f'-Unattended -Role managed_agent -JoinToken "{join_tok}" -UnattendedHomePc -SetupCloudflared'
+        )
+        uninstall_cmd = '& "$env:LOCALAPPDATA\\SuperLoggerV11\\SuperLogger_v11.exe" --uninstall --purge'
         return {
             "hub_wss_url": public_hub_wss_url,
             "join_token": join_tok,
-            "standard_install_cmd": std_cmd,
+            "one_line_exe_cmd": one_line_exe_cmd,
+            "standard_install_cmd": one_line_exe_cmd,
             "unattended_ksa_pc_cmd": home_pc_cmd,
+            "uninstall_cmd": uninstall_cmd,
         }

@@ -293,11 +293,13 @@ class TelemetryService:
         self._last_move_ts: float = 0.0
         self._last_move_pos: Optional[Tuple[int, int]] = None
 
-        # Network delta tracking & optional nvidia-smi probe
+        # Network delta tracking & optional nvidia-smi probe (cached 60s to avoid dGPU wake-ups)
         self._last_net_ts: float = 0.0
         self._last_net_sent: int = 0
         self._last_net_recv: int = 0
         self._nvidia_smi: Optional[str] = shutil.which("nvidia-smi")
+        self._last_gpu_ts: float = 0.0
+        self._last_gpu_val: Tuple[float, float] = (0.0, 0.0)
 
         # Helpers & async tasks
         self._url_helper = _BrowserUrlHelper()
@@ -582,6 +584,10 @@ class TelemetryService:
     def _query_gpu(self) -> Tuple[float, float]:
         if not self._nvidia_smi:
             return 0.0, 0.0
+        now = time.time()
+        if self._last_gpu_ts > 0.0 and (now - self._last_gpu_ts) < 60.0:
+            return self._last_gpu_val
+        self._last_gpu_ts = now
         try:
             proc = subprocess.run(
                 [
@@ -599,10 +605,11 @@ class TelemetryService:
                 first = proc.stdout.strip().splitlines()[0]
                 parts = [p.strip() for p in first.split(",")]
                 if len(parts) >= 2:
-                    return float(parts[0]), float(parts[1])
+                    self._last_gpu_val = (float(parts[0]), float(parts[1]))
+                    return self._last_gpu_val
         except Exception:
             pass
-        return 0.0, 0.0
+        return self._last_gpu_val
 
     def collect_system_vitals_once(self) -> Dict[str, Any]:
         now = time.time()
