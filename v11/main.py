@@ -135,7 +135,7 @@ def create_app(
         bus.unsubscribe("quota_cleaned", _on_quota)
         await storage.stop()
 
-    app = FastAPI(title="Super Logger v11 — Fleet Command Center", version="11.1.1", lifespan=lifespan)
+    app = FastAPI(title="Super Logger v11 — Fleet Command Center", version="11.2.0", lifespan=lifespan)
     app.state.config = cfg
     app.state.bus = bus
     app.state.storage = storage

@@ -446,7 +446,7 @@ class FleetHubManager:
             "status": "online",
             "is_local": True,
             "last_seen_ts": time.time(),
-            "version": "11.1.2",
+            "version": "11.2.0",
             "git_commit": (
                 self.local_dispatcher.ota_engine.get_current_commit()
                 if self.local_dispatcher.ota_engine

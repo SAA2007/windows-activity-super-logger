@@ -60,7 +60,7 @@ class TestPhase4WebAPIE2E(unittest.TestCase):
             # 2. Health & Fleet discovery / enrollment
             h = client.get("/api/v11/health").json()
             self.assertTrue(h["healthy"])
-            self.assertEqual(h["version"], "11.1.1")
+            self.assertEqual(h["version"], "11.2.0")
 
             nodes = client.get("/api/v11/fleet/nodes").json()
             self.assertTrue(nodes["ok"])

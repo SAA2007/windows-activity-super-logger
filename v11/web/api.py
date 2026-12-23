@@ -167,7 +167,7 @@ async def health_check(request: Request):
         db_ok = False
     return {
         "healthy": db_ok,
-        "version": "11.1.1",
+        "version": "11.2.0",
         "node_id": cfg.get("node.node_id"),
         "node_name": cfg.get("node.node_name"),
         "role": cfg.get("node.role"),
