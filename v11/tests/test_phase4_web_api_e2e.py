@@ -73,6 +73,9 @@ class TestPhase4WebAPIE2E(unittest.TestCase):
             self.assertIn("-UnattendedHomePc", enroll["unattended_ksa_pc_cmd"])
             self.assertIn("git clone", enroll["unattended_ksa_pc_cmd"])
             self.assertIn("--uninstall --purge", enroll["uninstall_cmd"])
+            self.assertIn("v11-linux/scripts/install.sh", enroll["linux_install_cmd"])
+            self.assertIn("--system", enroll["linux_system_cmd"])
+            self.assertIn("uninstall.sh", enroll["linux_uninstall_cmd"])
 
             # 3. Seed frame, OCR boxes, keystrokes & mouse events
             storage = app.state.storage

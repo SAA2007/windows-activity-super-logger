@@ -443,6 +443,16 @@ class FleetHubManager:
             f'-Unattended -Role managed_agent -JoinToken "{join_tok}" -UnattendedHomePc -SetupCloudflared'
         )
         uninstall_cmd = '& "$env:LOCALAPPDATA\\SuperLoggerV11\\SuperLogger_v11.exe" --uninstall --purge'
+        linux_sh_url = (
+            "https://raw.githubusercontent.com/SAA2007/windows-activity-super-logger/main/v11-linux/scripts/install.sh"
+        )
+        linux_install_cmd = (
+            f'curl -fsSL "{linux_sh_url}" | bash -s -- --join "{join_tok}"'
+        )
+        linux_system_cmd = (
+            f'curl -fsSL "{linux_sh_url}" | sudo bash -s -- --join "{join_tok}" --system'
+        )
+        linux_uninstall_cmd = 'bash "$HOME/.local/share/super-logger-v11/repo/v11-linux/scripts/uninstall.sh" --purge'
         return {
             "hub_wss_url": public_hub_wss_url,
             "join_token": join_tok,
@@ -450,4 +460,7 @@ class FleetHubManager:
             "standard_install_cmd": one_line_exe_cmd,
             "unattended_ksa_pc_cmd": home_pc_cmd,
             "uninstall_cmd": uninstall_cmd,
+            "linux_install_cmd": linux_install_cmd,
+            "linux_system_cmd": linux_system_cmd,
+            "linux_uninstall_cmd": linux_uninstall_cmd,
         }

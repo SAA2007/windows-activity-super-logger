@@ -300,6 +300,12 @@ async function generateEnrollCmd() {
     $('enrollStdCmd').value = d.one_line_exe_cmd || d.standard_install_cmd || '';
     const un = $('enrollUninstallCmd');
     if (un) un.value = d.uninstall_cmd || '';
+    const lx = $('enrollLinuxCmd');
+    if (lx) lx.value = d.linux_install_cmd || '';
+    const lxs = $('enrollLinuxSysCmd');
+    if (lxs) lxs.value = d.linux_system_cmd || '';
+    const lxu = $('enrollLinuxUninstallCmd');
+    if (lxu) lxu.value = d.linux_uninstall_cmd || '';
 }
 document.querySelectorAll('.copy-btn').forEach(b => b.addEventListener('click', () => {
     const ta = $(b.dataset.target);

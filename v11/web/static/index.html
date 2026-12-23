@@ -65,7 +65,18 @@
                 <button class="btn secondary small copy-btn" data-target="enrollKsaCmd">[COPY KSA CMD]</button>
             </div>
             <div class="form-group">
-                <label>1-LINE CLEAN UNINSTALL &amp; AUTO-CLEANUP</label>
+                <label>UBUNTU / LINUX AGENT (1-Line No-Root — Client Only, No Hub UI, Atomic Git OTA)</label>
+                <textarea id="enrollLinuxCmd" rows="2" readonly></textarea>
+                <div class="row-gap" style="margin-top:4px;">
+                    <button class="btn primary small copy-btn" data-target="enrollLinuxCmd">[COPY LINUX CMD]</button>
+                    <button class="btn secondary small copy-btn" data-target="enrollLinuxSysCmd">[COPY LINUX ROOT/BOOT CMD]</button>
+                    <button class="btn danger-outline small copy-btn" data-target="enrollLinuxUninstallCmd">[COPY LINUX UNINSTALL]</button>
+                </div>
+                <textarea id="enrollLinuxSysCmd" class="hidden" readonly></textarea>
+                <textarea id="enrollLinuxUninstallCmd" class="hidden" readonly></textarea>
+            </div>
+            <div class="form-group">
+                <label>1-LINE CLEAN UNINSTALL &amp; AUTO-CLEANUP (WINDOWS)</label>
                 <textarea id="enrollUninstallCmd" rows="2" readonly></textarea>
                 <button class="btn danger-outline small copy-btn" data-target="enrollUninstallCmd">[COPY UNINSTALL CMD]</button>
             </div>
