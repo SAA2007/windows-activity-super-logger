@@ -120,7 +120,14 @@ def configure_node_json(
     tok = (join_token or "").strip()
     if tok:
         parsed = parse_join_token(tok)
-        updates["network"] = {"hub_wss_urls": [parsed["hub_wss_url"]]}
+        net_patch: Dict[str, Any] = {}
+        if parsed.get("hub_wss_url"):
+            net_patch["hub_wss_urls"] = [parsed["hub_wss_url"]]
+        if parsed.get("locator_url"):
+            net_patch["locator_url"] = parsed["locator_url"]
+        if parsed.get("locator_read_token"):
+            net_patch["locator_read_token"] = parsed["locator_read_token"]
+        updates["network"] = net_patch
         updates["auth"] = {
             "enrollment_token": parsed["enrollment_token"],
             "owner_public_key_b64": parsed["owner_public_key_b64"],

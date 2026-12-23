@@ -33,6 +33,8 @@ SECRET_KEYS = frozenset(
         "session_secret",
         "owner_private_key_b64",
         "enrollment_token",
+        "locator_admin_token",
+        "locator_read_token",
         "key_ring",
         "salt",
     }
@@ -107,6 +109,8 @@ class ConfigManager:
             "hub_wss_urls": [],
             "cloudflared_enabled": False,
             "cloudflared_protocol": "http2",
+            "locator_url": "",
+            "locator_read_token": "",
             "lan_discovery_enabled": False,
         },
         "capture": {

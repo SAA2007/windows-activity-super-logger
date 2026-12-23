@@ -295,12 +295,18 @@ def create_join_token(
     hub_wss_url: str,
     enrollment_token: str,
     owner_pub_b64: str,
+    locator_url: str = "",
+    locator_read_token: str = "",
 ) -> str:
-    payload = {
-        "hub": hub_wss_url.strip(),
+    payload: Dict[str, str] = {
+        "hub": (hub_wss_url or "").strip(),
         "tok": enrollment_token.strip(),
         "pub": owner_pub_b64.strip(),
     }
+    if locator_url:
+        payload["loc"] = locator_url.strip().rstrip("/")
+    if locator_read_token:
+        payload["ltok"] = locator_read_token.strip()
     raw = base64.urlsafe_b64encode(
         json.dumps(payload, separators=(",", ":")).encode("utf-8")
     ).decode("ascii").rstrip("=")
@@ -314,11 +320,15 @@ def parse_join_token(token: str) -> Dict[str, str]:
     raw = clean[len(JOIN_PREFIX) :]
     padded = raw + "=" * ((4 - len(raw) % 4) % 4)
     data = json.loads(base64.urlsafe_b64decode(padded).decode("utf-8"))
-    for req in ("hub", "tok", "pub"):
+    for req in ("tok", "pub"):
         if not data.get(req):
             raise ValueError(f"Join token missing field: {req}")
+    if not data.get("hub") and not data.get("loc"):
+        raise ValueError("Join token missing both hub and locator URL")
     return {
-        "hub_wss_url": str(data["hub"]),
+        "hub_wss_url": str(data.get("hub") or ""),
         "enrollment_token": str(data["tok"]),
         "owner_public_key_b64": str(data["pub"]),
+        "locator_url": str(data.get("loc") or "").rstrip("/"),
+        "locator_read_token": str(data.get("ltok") or ""),
     }

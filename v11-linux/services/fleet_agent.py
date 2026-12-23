@@ -13,6 +13,7 @@ import logging
 import os
 import ssl
 import time
+import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 from urllib.parse import urlsplit
@@ -511,15 +512,59 @@ class FleetAgentClient:
             self._task = None
         self.connected = False
 
+    def _resolve_locator_wss_url(self) -> str:
+        loc_url = str(self.config.get("network.locator_url") or "").strip().rstrip("/")
+        read_tok = str(self.config.get("network.locator_read_token") or "").strip()
+        if not loc_url or not read_tok:
+            return ""
+        try:
+            req = urllib.request.Request(
+                f"{loc_url}/hub",
+                method="GET",
+                headers={
+                    "Authorization": f"Bearer {read_tok}",
+                    "User-Agent": "SuperLoggerV11-Agent/11.1",
+                },
+            )
+            with urllib.request.urlopen(req, timeout=8.0) as resp:
+                if resp.status == 200:
+                    data = json.loads(resp.read().decode("utf-8"))
+                    wss = str(data.get("wss_url") or "").strip()
+                    if wss.startswith("wss://"):
+                        return wss
+        except Exception as exc:
+            logger.debug("Locator resolve failed (%s): %s", loc_url, exc)
+        return ""
+
     async def _connect_loop(self) -> None:
         backoff = 1.0
         idx = 0
         while self.running:
             urls = list(self.config.get("network.hub_wss_urls", []) or [])
             tok = str(self.config.get("auth.enrollment_token") or "")
-            if not urls or not tok:
+            loc_url = str(self.config.get("network.locator_url") or "").strip()
+            if not tok or (not urls and not loc_url):
                 self.connected = False
                 await asyncio.sleep(5.0)
+                continue
+
+            # Auto-discover latest live WSS tunnel URL from permanent Cloudflare Worker Locator
+            if loc_url:
+                fresh = await asyncio.to_thread(self._resolve_locator_wss_url)
+                if fresh:
+                    if fresh not in urls:
+                        urls.insert(0, fresh)
+                        # Keep list compact (fresh locator URL + at most 2 fallback URLs)
+                        self.config.set("network.hub_wss_urls", urls[:3])
+                    elif urls[0] != fresh:
+                        urls.remove(fresh)
+                        urls.insert(0, fresh)
+                        idx = 0
+
+            if not urls:
+                self.connected = False
+                await asyncio.sleep(backoff)
+                backoff = min(20.0, backoff * 1.6)
                 continue
 
             url = urls[idx % len(urls)]

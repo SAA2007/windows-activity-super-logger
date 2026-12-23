@@ -230,7 +230,9 @@ async function loadFleetNodes() {
         sel.value = state.nodes.some(n => n.node_id === prev) ? prev : 'local';
 
         const tun = d.tunnel || {};
-        const tunLabel = tun.permanent ? 'TUNNEL (PERM)' : 'TUNNEL (TEMP)';
+        const tunLabel = tun.mode === 'named' && tun.permanent
+            ? 'TUNNEL (PERM)'
+            : (tun.locator_url ? 'TUNNEL (AUTO-LOCATOR)' : 'TUNNEL (TEMP)');
         $('tunnelBadge').textContent = tun.running ? `${tunLabel}: ${tun.public_url || 'ACTIVE'}` : 'TUNNEL: OFF';
         $('tunnelBadge').className = `badge ${tun.running ? 'online' : ''}`;
 

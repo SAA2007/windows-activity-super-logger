@@ -15,6 +15,8 @@
         "hub_wss_urls": [],
         "cloudflared_enabled": false,
         "cloudflared_protocol": "http2",
+        "locator_url": "",
+        "locator_read_token": "",
         "lan_discovery_enabled": false
     },
     "capture": {

@@ -96,7 +96,7 @@ def create_app(
             await ocr.start()
             await telemetry.start(start_os_listeners=start_os_listeners)
             await capture.start()
-            if cfg.get("network.hub_wss_urls"):
+            if cfg.get("network.hub_wss_urls") or cfg.get("network.locator_url"):
                 await agent_client.start()
         yield
         logger.info("Stopping Super Logger v11-linux services...")
@@ -148,10 +148,17 @@ def main() -> None:
         cfg.set("node.node_name", args.node_name)
     if args.join:
         parsed = parse_join_token(args.join)
+        net_patch = {}
+        if parsed.get("hub_wss_url"):
+            net_patch["hub_wss_urls"] = [parsed["hub_wss_url"]]
+        if parsed.get("locator_url"):
+            net_patch["locator_url"] = parsed["locator_url"]
+        if parsed.get("locator_read_token"):
+            net_patch["locator_read_token"] = parsed["locator_read_token"]
         cfg.update(
             {
                 "node": {"role": "managed_agent", "expose_local_ui": False},
-                "network": {"hub_wss_urls": [parsed["hub_wss_url"]]},
+                "network": net_patch,
                 "auth": {
                     "enrollment_token": parsed["enrollment_token"],
                     "owner_public_key_b64": parsed["owner_public_key_b64"],

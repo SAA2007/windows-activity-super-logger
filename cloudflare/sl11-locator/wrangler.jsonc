@@ -1,0 +1,19 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "sl11-locator",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-23",
+  "workers_dev": true,
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "kv_namespaces": [
+    {
+      "binding": "SL11_LOCATOR_KV",
+      "id": "219b60637323447baf8ddffccdcb85e3"
+    }
+  ]
+}

@@ -30,6 +30,8 @@ SECRET_KEYS = frozenset(
         "owner_private_key_b64",
         "enrollment_token",
         "cloudflared_tunnel_token",
+        "locator_admin_token",
+        "locator_read_token",
         "key_ring",
         "salt",
     }
@@ -112,6 +114,9 @@ class ConfigManager:
             "cloudflared_protocol": "http2",
             "cloudflared_tunnel_token": "",
             "cloudflared_public_url": "",
+            "locator_url": "",
+            "locator_admin_token": "",
+            "locator_read_token": "",
             "lan_discovery_enabled": True,
         },
         "capture": {

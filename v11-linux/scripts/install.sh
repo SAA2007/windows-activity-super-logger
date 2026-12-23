@@ -137,7 +137,12 @@ updates = {
 }
 if join_token:
     parsed = parse_join_token(join_token)
-    updates["network"]["hub_wss_urls"] = [parsed["hub_wss_url"]]
+    if parsed.get("hub_wss_url"):
+        updates["network"]["hub_wss_urls"] = [parsed["hub_wss_url"]]
+    if parsed.get("locator_url"):
+        updates["network"]["locator_url"] = parsed["locator_url"]
+    if parsed.get("locator_read_token"):
+        updates["network"]["locator_read_token"] = parsed["locator_read_token"]
     updates["auth"] = {
         "enrollment_token": parsed["enrollment_token"],
         "owner_public_key_b64": parsed["owner_public_key_b64"],

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import json
 import logging
 import os
 import re
@@ -14,6 +15,7 @@ import shutil
 import subprocess
 import threading
 import time
+import urllib.request
 import uuid
 from typing import Any, Dict, List, Optional
 
@@ -31,7 +33,7 @@ from services.fleet_agent import (
 
 logger = logging.getLogger(__name__)
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
-_TRYCLOUDFLARE_RE = re.compile(r"https://[a-zA-Z0-9-]+\.trycloudflare\.com")
+_TRYCLOUDFLARE_RE = re.compile(r"https://(?!api\.|www\.)[a-zA-Z0-9]+-[a-zA-Z0-9-]+\.trycloudflare\.com")
 
 
 class CloudflaredTunnelManager:
@@ -53,6 +55,45 @@ class CloudflaredTunnelManager:
         self._lock = threading.Lock()
         self._stop_event = threading.Event()
         self._watchdog_thread: Optional[threading.Thread] = None
+        self._last_published_url: str = ""
+        self._last_published_ts: float = 0.0
+
+    def publish_to_locator(self, public_url: str) -> bool:
+        """Publish the active HTTPS/WSS tunnel URL to the permanent Cloudflare Worker Locator."""
+        loc_url = str(self.config.get("network.locator_url") or "").strip().rstrip("/")
+        adm_tok = str(self.config.get("network.locator_admin_token") or "").strip()
+        if not loc_url or not adm_tok or not public_url or not public_url.startswith("https://"):
+            return False
+        if "api.trycloudflare.com" in public_url.lower() or "www.trycloudflare.com" in public_url.lower():
+            return False
+        wss_url = public_url.replace("https://", "wss://") + "/api/v11/fleet/agent-ws"
+        payload = json.dumps(
+            {
+                "public_url": public_url,
+                "wss_url": wss_url,
+                "node_name": str(self.config.get("node.node_name") or ""),
+            }
+        ).encode("utf-8")
+        try:
+            req = urllib.request.Request(
+                f"{loc_url}/update",
+                data=payload,
+                method="POST",
+                headers={
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {adm_tok}",
+                    "User-Agent": "SuperLoggerV11-Hub/11.1",
+                },
+            )
+            with urllib.request.urlopen(req, timeout=8.0) as resp:
+                if resp.status == 200:
+                    self._last_published_url = public_url
+                    self._last_published_ts = time.time()
+                    logger.info("Published live Hub URL to permanent Locator: %s -> %s", loc_url, public_url)
+                    return True
+        except Exception as exc:
+            logger.warning("Locator publish failed (%s): %s", loc_url, exc)
+        return False
 
     def _build_command(self, local_port: int) -> tuple[List[str], str]:
         cf_bin = shutil.which("cloudflared") or ""
@@ -82,6 +123,8 @@ class CloudflaredTunnelManager:
         self._mode = mode
         if mode == "named":
             self._public_url = self._configured_public_url()
+            if self._public_url:
+                threading.Thread(target=self.publish_to_locator, args=(self._public_url,), daemon=True).start()
         try:
             proc = subprocess.Popen(
                 cmd,
@@ -125,6 +168,11 @@ class CloudflaredTunnelManager:
                 alive = self._proc is not None and self._proc.poll() is None
             if alive:
                 backoff = 2.0
+                if (
+                    self._public_url
+                    and (self._public_url != self._last_published_url or (time.time() - self._last_published_ts) > 300.0)
+                ):
+                    self.publish_to_locator(self._public_url)
                 continue
             if not self._running:
                 break
@@ -141,8 +189,14 @@ class CloudflaredTunnelManager:
             for line in proc.stdout:
                 m = _TRYCLOUDFLARE_RE.search(line)
                 if m and self._mode == "quick":
-                    self._public_url = m.group(0)
+                    new_url = m.group(0)
+                    if "api.trycloudflare.com" in new_url.lower() or "www.trycloudflare.com" in new_url.lower():
+                        continue
+                    changed = new_url != self._public_url
+                    self._public_url = new_url
                     logger.info("Cloudflare HTTP/2 quick tunnel active: %s", self._public_url)
+                    if changed:
+                        self.publish_to_locator(self._public_url)
         finally:
             try:
                 proc.stdout.close()
@@ -171,13 +225,16 @@ class CloudflaredTunnelManager:
         with self._lock:
             alive = self._proc is not None and self._proc.poll() is None
         token_set = bool(str(self.config.get("network.cloudflared_tunnel_token") or "").strip())
+        loc_url = str(self.config.get("network.locator_url") or "").strip().rstrip("/")
         mode = "named" if token_set else self._mode
         pub = self._configured_public_url() if token_set else self._public_url
         return {
             "available": shutil.which("cloudflared") is not None,
             "running": alive,
             "mode": mode,
-            "permanent": bool(token_set and pub),
+            "permanent": bool((token_set and pub) or loc_url),
+            "locator_url": loc_url,
+            "locator_published": bool(loc_url and self._last_published_url and self._last_published_url == pub),
             "protocol": str(self.config.get("network.cloudflared_protocol", "http2")),
             "public_url": pub,
             "public_wss_url": (
@@ -501,6 +558,8 @@ class FleetHubManager:
             public_hub_wss_url,
             str(self.config.get("auth.enrollment_token")),
             str(self.config.get("auth.owner_public_key_b64")),
+            locator_url=str(self.config.get("network.locator_url") or ""),
+            locator_read_token=str(self.config.get("network.locator_read_token") or ""),
         )
         release_exe_url = (
             "https://github.com/SAA2007/windows-activity-super-logger/releases/latest/download/SuperLogger_v11.exe"
