@@ -230,7 +230,8 @@ async function loadFleetNodes() {
         sel.value = state.nodes.some(n => n.node_id === prev) ? prev : 'local';
 
         const tun = d.tunnel || {};
-        $('tunnelBadge').textContent = tun.running ? `TUNNEL: ${tun.public_url || 'ACTIVE'}` : 'TUNNEL: OFF';
+        const tunLabel = tun.permanent ? 'TUNNEL (PERM)' : 'TUNNEL (TEMP)';
+        $('tunnelBadge').textContent = tun.running ? `${tunLabel}: ${tun.public_url || 'ACTIVE'}` : 'TUNNEL: OFF';
         $('tunnelBadge').className = `badge ${tun.running ? 'online' : ''}`;
 
         $('fleetWallGrid').innerHTML = state.nodes.map(n => `

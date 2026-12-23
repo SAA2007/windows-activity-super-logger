@@ -35,32 +35,55 @@ _TRYCLOUDFLARE_RE = re.compile(r"https://[a-zA-Z0-9-]+\.trycloudflare\.com")
 
 
 class CloudflaredTunnelManager:
-    """Optional zero-UDP Cloudflare HTTP/2 tunnel wrapper (works across PK DPI & KSA CGNAT)."""
+    """Zero-UDP Cloudflare HTTP/2 tunnel wrapper with auto-reconnect watchdog.
+
+    Supports:
+    - Permanent Named Tunnel (`network.cloudflared_tunnel_token` + `network.cloudflared_public_url`)
+      for a fixed URL that survives reboots, Wi-Fi changes & Hub restarts forever.
+    - Quick Tunnel fallback (`trycloudflare.com`) when no Named Tunnel token is configured.
+    """
 
     def __init__(self, config):
         self.config = config
         self._proc: Optional[subprocess.Popen] = None
         self._public_url: str = ""
         self._running = False
+        self._mode: str = "quick"
+        self._local_port: int = 8110
+        self._lock = threading.Lock()
+        self._stop_event = threading.Event()
+        self._watchdog_thread: Optional[threading.Thread] = None
 
-    def start(self, local_port: int) -> bool:
+    def _build_command(self, local_port: int) -> tuple[List[str], str]:
+        cf_bin = shutil.which("cloudflared") or ""
+        proto = str(self.config.get("network.cloudflared_protocol", "http2") or "http2")
+        token = str(self.config.get("network.cloudflared_tunnel_token") or "").strip()
+        if token:
+            return [cf_bin, "tunnel", "--protocol", proto, "--no-autoupdate", "run", "--token", token], "named"
+        return [cf_bin, "tunnel", "--protocol", proto, "--no-autoupdate", "--url", f"http://127.0.0.1:{int(local_port)}"], "quick"
+
+    def _configured_public_url(self) -> str:
+        raw = str(self.config.get("network.cloudflared_public_url") or "").strip().rstrip("/")
+        if not raw:
+            return ""
+        if raw.startswith("wss://"):
+            raw = "https://" + raw[len("wss://"):]
+        if raw.endswith("/api/v11/fleet/agent-ws"):
+            raw = raw[: -len("/api/v11/fleet/agent-ws")]
+        if not raw.startswith("https://") and not raw.startswith("http://"):
+            raw = "https://" + raw
+        return raw.rstrip("/")
+
+    def _spawn_once(self, local_port: int) -> bool:
         cf_bin = shutil.which("cloudflared")
         if not cf_bin:
             return False
-        if self._proc is not None and self._proc.poll() is None:
-            return True
-        proto = str(self.config.get("network.cloudflared_protocol", "http2") or "http2")
-        cmd = [
-            cf_bin,
-            "tunnel",
-            "--protocol",
-            proto,
-            "--no-autoupdate",
-            "--url",
-            f"http://127.0.0.1:{int(local_port)}",
-        ]
+        cmd, mode = self._build_command(local_port)
+        self._mode = mode
+        if mode == "named":
+            self._public_url = self._configured_public_url()
         try:
-            self._proc = subprocess.Popen(
+            proc = subprocess.Popen(
                 cmd,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
@@ -69,45 +92,97 @@ class CloudflaredTunnelManager:
                 errors="replace",
                 creationflags=CREATE_NO_WINDOW,
             )
-            self._running = True
-            threading.Thread(target=self._watch_output, daemon=True).start()
+            with self._lock:
+                self._proc = proc
+            threading.Thread(target=self._watch_output, args=(proc,), daemon=True).start()
+            logger.info("cloudflared HTTP/2 tunnel started (mode=%s, pid=%s)", mode, proc.pid)
             return True
         except Exception as exc:
             logger.error("cloudflared start failed: %s", exc)
             return False
 
-    def _watch_output(self) -> None:
-        if self._proc is None or self._proc.stdout is None:
+    def start(self, local_port: int) -> bool:
+        if not shutil.which("cloudflared"):
+            return False
+        self._local_port = int(local_port)
+        with self._lock:
+            if self._running and self._proc is not None and self._proc.poll() is None:
+                return True
+        self._stop_event.clear()
+        self._running = True
+        ok = self._spawn_once(self._local_port)
+        if self._watchdog_thread is None or not self._watchdog_thread.is_alive():
+            self._watchdog_thread = threading.Thread(target=self._watchdog_loop, daemon=True)
+            self._watchdog_thread.start()
+        return ok
+
+    def _watchdog_loop(self) -> None:
+        backoff = 2.0
+        while self._running and not self._stop_event.is_set():
+            if self._stop_event.wait(3.0):
+                break
+            with self._lock:
+                alive = self._proc is not None and self._proc.poll() is None
+            if alive:
+                backoff = 2.0
+                continue
+            if not self._running:
+                break
+            logger.warning("cloudflared exited unexpectedly; auto-reconnecting in %.0fs...", backoff)
+            if self._stop_event.wait(backoff):
+                break
+            self._spawn_once(self._local_port)
+            backoff = min(30.0, backoff * 1.6)
+
+    def _watch_output(self, proc: subprocess.Popen) -> None:
+        if proc.stdout is None:
             return
-        for line in self._proc.stdout:
-            m = _TRYCLOUDFLARE_RE.search(line)
-            if m:
-                self._public_url = m.group(0)
-                logger.info("Cloudflare HTTP/2 tunnel active: %s", self._public_url)
+        try:
+            for line in proc.stdout:
+                m = _TRYCLOUDFLARE_RE.search(line)
+                if m and self._mode == "quick":
+                    self._public_url = m.group(0)
+                    logger.info("Cloudflare HTTP/2 quick tunnel active: %s", self._public_url)
+        finally:
+            try:
+                proc.stdout.close()
+            except Exception:
+                pass
 
     def stop(self) -> None:
         self._running = False
-        if self._proc is not None and self._proc.poll() is None:
+        self._stop_event.set()
+        with self._lock:
+            proc = self._proc
+            self._proc = None
+        if proc is not None and proc.poll() is None:
             try:
-                self._proc.terminate()
-                self._proc.wait(timeout=3.0)
+                proc.terminate()
+                proc.wait(timeout=3.0)
             except Exception:
                 try:
-                    self._proc.kill()
+                    proc.kill()
                 except Exception:
                     pass
-        self._proc = None
+        if self._mode == "quick":
+            self._public_url = ""
 
     def get_status(self) -> Dict[str, Any]:
-        alive = self._proc is not None and self._proc.poll() is None
+        with self._lock:
+            alive = self._proc is not None and self._proc.poll() is None
+        token_set = bool(str(self.config.get("network.cloudflared_tunnel_token") or "").strip())
+        mode = "named" if token_set else self._mode
+        pub = self._configured_public_url() if token_set else self._public_url
         return {
             "available": shutil.which("cloudflared") is not None,
             "running": alive,
+            "mode": mode,
+            "permanent": bool(token_set and pub),
             "protocol": str(self.config.get("network.cloudflared_protocol", "http2")),
-            "public_url": self._public_url,
+            "public_url": pub,
             "public_wss_url": (
-                self._public_url.replace("https://", "wss://") + "/api/v11/fleet/agent-ws"
-                if self._public_url
+                pub.replace("https://", "wss://").replace("http://", "ws://") + "/api/v11/fleet/agent-ws"
+                if pub
                 else ""
             ),
         }
@@ -314,7 +389,7 @@ class FleetHubManager:
             "status": "online",
             "is_local": True,
             "last_seen_ts": time.time(),
-            "version": "11.0.0",
+            "version": "11.1.2",
             "git_commit": (
                 self.local_dispatcher.ota_engine.get_current_commit()
                 if self.local_dispatcher.ota_engine
