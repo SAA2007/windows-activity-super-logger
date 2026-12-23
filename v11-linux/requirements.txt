@@ -1,0 +1,15 @@
+fastapi>=0.111.0
+uvicorn>=0.30.1
+pydantic>=2.7.4
+Pillow>=10.3.0
+mss>=9.0.1
+psutil>=5.9.8
+pycryptodome>=3.20.0
+python-multipart>=0.0.9
+httpx>=0.27.0
+wsproto>=1.2.0
+pynput>=1.7.6
+pytesseract>=0.3.10
+# Optional (install explicitly if needed on Ubuntu/Wayland):
+# evdev>=1.7.0          # Global Wayland input telemetry (requires user in 'input' group)
+# rapidocr-onnxruntime  # Alternative neural OCR engine (larger install)

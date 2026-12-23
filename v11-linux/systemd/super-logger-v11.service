@@ -1,0 +1,16 @@
+[Unit]
+Description=Super Logger v11 Linux Supervisor Service (Optional Root / Boot-Level)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=__APP_DIR__
+ExecStart=__PYTHON_BIN__ __APP_DIR__/supervisor.py
+Restart=always
+RestartSec=5
+Nice=10
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target

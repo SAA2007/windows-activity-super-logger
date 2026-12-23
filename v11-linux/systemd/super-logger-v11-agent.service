@@ -1,0 +1,16 @@
+[Unit]
+Description=Super Logger v11 Linux Managed Agent (User Session, No Root Required)
+After=graphical-session.target network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/super-logger-v11/repo/v11-linux
+ExecStart=%h/.local/share/super-logger-v11/venv/bin/python %h/.local/share/super-logger-v11/repo/v11-linux/supervisor.py
+Restart=always
+RestartSec=5
+Nice=10
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,88 @@
+{
+    "node": {
+        "node_id": "",
+        "node_name": "",
+        "role": "managed_agent",
+        "tags": ["linux", "ubuntu"],
+        "expose_local_ui": false,
+        "base_folder": ""
+    },
+    "network": {
+        "listen_host": "127.0.0.1",
+        "listen_port": 8110,
+        "supervisor_port": 8111,
+        "desktop_ipc_port": 8112,
+        "hub_wss_urls": [],
+        "cloudflared_enabled": false,
+        "cloudflared_protocol": "http2",
+        "lan_discovery_enabled": false
+    },
+    "capture": {
+        "monitor_mode": "active",
+        "selected_monitors": [1],
+        "adaptive_min_sec": 3,
+        "adaptive_max_sec": 30,
+        "dedup_enabled": true,
+        "dedup_threshold_pct": 0.8,
+        "webp_quality": 80,
+        "thumb_width": 320,
+        "draw_timestamp": false
+    },
+    "telemetry": {
+        "poll_interval_sec": 1.0,
+        "afk_timeout_sec": 180,
+        "log_keys": true,
+        "log_mouse": true,
+        "capture_browser_urls": true,
+        "sanitize_urls": false,
+        "capture_audio_sessions": false,
+        "vitals_interval_sec": 15.0
+    },
+    "guardrails": {
+        "privacy_exclusions_enabled": false,
+        "skip_password_managers": true,
+        "skip_private_browsing": true,
+        "skip_drm_windows": false,
+        "custom_exclusion_regexes": [],
+        "exclusion_action": "metadata_only",
+        "fullscreen_game_throttle_enabled": false
+    },
+    "ocr": {
+        "enabled": true,
+        "preferred_engine": "tesseract",
+        "cpu_throttle_pct": 80.0,
+        "pause_on_battery": false,
+        "tesseract_cmd": ""
+    },
+    "encryption": {
+        "enabled": false,
+        "password": "",
+        "salt": "",
+        "active_key_id": "",
+        "key_ring": {}
+    },
+    "quota": {
+        "max_storage_gb": 30.0,
+        "min_free_disk_gb": 5.0,
+        "warm_downsample_after_days": 14,
+        "check_interval_sec": 300
+    },
+    "remote": {
+        "allow_live_peek": true,
+        "allow_kvm_input": true,
+        "allow_remote_shell": true,
+        "shell_default_timeout_sec": 120
+    },
+    "auth": {
+        "auth_enabled": true,
+        "username": "owner",
+        "password_hash": "",
+        "password_salt": "",
+        "totp_enabled": false,
+        "totp_secret": "",
+        "session_secret": "",
+        "owner_private_key_b64": "",
+        "owner_public_key_b64": "",
+        "enrollment_token": ""
+    }
+}
