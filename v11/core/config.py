@@ -32,6 +32,8 @@ SECRET_KEYS = frozenset(
         "cloudflared_tunnel_token",
         "locator_admin_token",
         "locator_read_token",
+        "relay_admin_token",
+        "relay_read_token",
         "key_ring",
         "salt",
     }
@@ -117,6 +119,9 @@ class ConfigManager:
             "locator_url": "",
             "locator_admin_token": "",
             "locator_read_token": "",
+            "relay_wss_url": "",
+            "relay_admin_token": "",
+            "relay_read_token": "",
             "lan_discovery_enabled": True,
         },
         "capture": {

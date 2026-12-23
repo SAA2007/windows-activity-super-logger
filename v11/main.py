@@ -117,6 +117,8 @@ def create_app(
                 cfg.get("network.hub_wss_urls") or cfg.get("network.locator_url")
             ):
                 await agent_client.start()
+            if hub.is_hub_enabled() and cfg.get("network.relay_wss_url") and cfg.get("network.relay_admin_token"):
+                await hub.relay_client.start()
             if hub.is_hub_enabled() and cfg.get("network.cloudflared_enabled", False):
                 await asyncio.to_thread(hub.tunnel.start, int(cfg.get("network.listen_port", 8110)))
 
@@ -124,6 +126,7 @@ def create_app(
 
         logger.info("Stopping Super Logger v11 services...")
         await agent_client.stop()
+        await hub.relay_client.stop()
         await asyncio.to_thread(hub.tunnel.stop)
         await capture.stop()
         await telemetry.stop()
@@ -135,7 +138,7 @@ def create_app(
         bus.unsubscribe("quota_cleaned", _on_quota)
         await storage.stop()
 
-    app = FastAPI(title="Super Logger v11 — Fleet Command Center", version="11.2.0", lifespan=lifespan)
+    app = FastAPI(title="Super Logger v11 — Fleet Command Center", version="11.3.0", lifespan=lifespan)
     app.state.config = cfg
     app.state.bus = bus
     app.state.storage = storage

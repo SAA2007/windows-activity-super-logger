@@ -26,6 +26,7 @@ from core.security import (
 )
 from services.fleet_agent import (
     PRIVILEGED_ACTIONS,
+    AsyncWSProtoClient,
     NodeCommandDispatcher,
     canonical_json_bytes,
     compute_agent_handshake_proof,
@@ -245,6 +246,209 @@ class CloudflaredTunnelManager:
         }
 
 
+class _RelayAgentProxy:
+    """Adapter presenting a relayed remote agent with the same `send_json` interface as a direct WebSocket."""
+
+    def __init__(self, relay_client: "HubRelayClient", node_id: str):
+        self.relay = relay_client
+        self.node_id = node_id
+
+    async def send_json(self, payload: Dict[str, Any]) -> None:
+        await self.relay.send_to_agent(self.node_id, payload)
+
+
+class HubRelayClient:
+    """Outbound persistent WSS client connecting Owner Hub to permanent Cloudflare Durable Objects relay (`sl11-relay`)."""
+
+    def __init__(self, hub: "FleetHubManager"):
+        self.hub = hub
+        self.config = hub.config
+        self.running = False
+        self.connected = False
+        self.last_error: str = ""
+        self._task: Optional[asyncio.Task] = None
+        self._ws: Optional[AsyncWSProtoClient] = None
+        self._send_lock = asyncio.Lock()
+
+    def _relay_url(self) -> str:
+        return str(self.config.get("network.relay_wss_url") or "").strip().rstrip("/")
+
+    def _admin_token(self) -> str:
+        return str(self.config.get("network.relay_admin_token") or "").strip()
+
+    def is_configured(self) -> bool:
+        return bool(self._relay_url() and self._admin_token())
+
+    def get_status(self) -> Dict[str, Any]:
+        return {
+            "configured": self.is_configured(),
+            "connected": self.connected,
+            "relay_wss_url": self._relay_url(),
+            "last_error": self.last_error,
+        }
+
+    async def start(self) -> None:
+        if self.running:
+            return
+        self.running = True
+        self._task = asyncio.create_task(self._connect_loop())
+
+    async def stop(self) -> None:
+        self.running = False
+        if self._ws is not None:
+            await self._ws.close()
+        if self._task:
+            self._task.cancel()
+            try:
+                await self._task
+            except asyncio.CancelledError:
+                pass
+            self._task = None
+        self.connected = False
+        self._drop_relayed_agents()
+
+    async def _send_raw(self, obj: Dict[str, Any]) -> None:
+        ws = self._ws
+        if ws is None or not self.connected:
+            raise ConnectionError("Hub relay WebSocket is not connected")
+        async with self._send_lock:
+            await ws.send_json(obj)
+
+    async def send_to_agent(self, node_id: str, payload: Dict[str, Any]) -> None:
+        await self._send_raw({"type": "relay_to_agent", "node_id": node_id, "payload": payload})
+
+    def _drop_relayed_agents(self) -> None:
+        for nid in list(self.hub._agents.keys()):
+            info = self.hub._agents.get(nid)
+            proxy = info.get("ws") if info else None
+            if isinstance(proxy, _RelayAgentProxy) and proxy.relay is self:
+                popped = self.hub._agents.pop(nid)
+                popped["status"] = "offline"
+                popped["last_seen_ts"] = time.time()
+                self.hub._upsert_fleet_node_db(popped)
+
+    async def _handle_agent_msg(self, outer_node_id: str, payload: Dict[str, Any]) -> None:
+        if not isinstance(payload, dict):
+            return
+        mtype = payload.get("type")
+        if mtype == "agent_hello":
+            hello_node_id = str(payload.get("node_id") or "").strip()
+            node_id = hello_node_id or outer_node_id
+            if not node_id or (outer_node_id and hello_node_id and outer_node_id != hello_node_id):
+                if outer_node_id:
+                    await self.send_to_agent(outer_node_id, {"type": "hub_ack", "ok": False, "error": "node_id mismatch"})
+                return
+            ts = int(payload.get("ts") or 0)
+            proof = str(payload.get("proof") or "")
+            expected_tok = str(self.config.get("auth.enrollment_token") or "")
+            expected_proof = compute_agent_handshake_proof(expected_tok, node_id, ts)
+            if (
+                not expected_tok
+                or abs(time.time() - ts) > 180
+                or not hmac.compare_digest(proof, expected_proof)
+            ):
+                await self.send_to_agent(node_id, {"type": "hub_ack", "ok": False, "error": "Auth failed"})
+                return
+            proxy = _RelayAgentProxy(self, node_id)
+            self.hub._agents[node_id] = {
+                "ws": proxy,
+                "node_id": node_id,
+                "node_name": str(payload.get("node_name") or node_id),
+                "tags": payload.get("tags") or [],
+                "version": str(payload.get("version") or "11.0.0"),
+                "git_commit": str(payload.get("git_commit") or ""),
+                "connected_at": time.time(),
+                "last_seen_ts": time.time(),
+                "status": "online",
+                "transport": "cf_relay",
+            }
+            self.hub._upsert_fleet_node_db(self.hub._agents[node_id])
+            await proxy.send_json({"type": "hub_ack", "ok": True, "node_id": node_id})
+            logger.info("Managed agent connected via Cloudflare Relay: %s (%s)", node_id, payload.get("node_name"))
+            return
+
+        if outer_node_id in self.hub._agents:
+            self.hub._agents[outer_node_id]["last_seen_ts"] = time.time()
+
+        if mtype == "rpc_res":
+            req_id = str(payload.get("req_id") or "")
+            fut = self.hub._pending.pop(req_id, None)
+            if fut is not None and not fut.done():
+                fut.set_result(payload.get("result") or {})
+        elif mtype == "heartbeat" and outer_node_id in self.hub._agents:
+            info = self.hub._agents[outer_node_id]
+            info["metrics"] = payload.get("metrics") or {}
+            info["active_app"] = payload.get("active_app", "Unknown")
+            info["window_title"] = payload.get("window_title", "Unknown")
+            await self.send_to_agent(outer_node_id, {"type": "pong", "ts": time.time()})
+        elif mtype == "ping" and outer_node_id:
+            await self.send_to_agent(outer_node_id, {"type": "pong", "ts": time.time()})
+
+    async def _connect_loop(self) -> None:
+        backoff = 1.0
+        while self.running:
+            base = self._relay_url()
+            tok = self._admin_token()
+            if not base or not tok:
+                self.connected = False
+                await asyncio.sleep(5.0)
+                continue
+
+            sep = "&" if "?" in base else "?"
+            connect_url = f"{base}/hub-ws{sep}token={tok}"
+            ws = AsyncWSProtoClient(connect_url)
+            self._ws = ws
+            try:
+                await ws.connect(timeout=12.0)
+                self.connected = True
+                self.last_error = ""
+                backoff = 1.0
+                logger.info("Owner Hub connected to permanent Cloudflare Relay: %s", base)
+
+                while self.running:
+                    try:
+                        msg = await ws.recv_json(timeout=25.0)
+                    except asyncio.TimeoutError:
+                        await self._send_raw({"type": "ping", "ts": time.time()})
+                        continue
+                    if msg is None:
+                        break
+                    mtype = msg.get("type")
+                    if mtype == "relay_ready":
+                        logger.info("Cloudflare Relay ready (agents online at edge: %s)", msg.get("agents") or [])
+                    elif mtype == "relay_agent_msg":
+                        await self._handle_agent_msg(
+                            str(msg.get("node_id") or "").strip(),
+                            msg.get("payload") or {},
+                        )
+                    elif mtype == "relay_agent_left":
+                        nid = str(msg.get("node_id") or "").strip()
+                        if nid and nid in self.hub._agents:
+                            proxy = self.hub._agents[nid].get("ws")
+                            if isinstance(proxy, _RelayAgentProxy) and proxy.relay is self:
+                                info = self.hub._agents.pop(nid)
+                                info["status"] = "offline"
+                                info["last_seen_ts"] = time.time()
+                                self.hub._upsert_fleet_node_db(info)
+                                logger.info("Managed agent disconnected from Cloudflare Relay: %s", nid)
+                    elif mtype == "ping":
+                        await self._send_raw({"type": "pong", "ts": time.time()})
+            except asyncio.CancelledError:
+                break
+            except Exception as exc:
+                self.last_error = str(exc)
+                logger.warning("Hub Cloudflare Relay disconnected (%s): %s", base, exc)
+            finally:
+                self.connected = False
+                self._drop_relayed_agents()
+                await ws.close()
+                self._ws = None
+
+            if self.running:
+                await asyncio.sleep(backoff)
+                backoff = min(20.0, backoff * 1.6)
+
+
 class FleetHubManager:
     """Central Owner Hub aggregating connected outbound-WSS managed agents."""
 
@@ -253,6 +457,7 @@ class FleetHubManager:
         self.storage = storage
         self.local_dispatcher = local_dispatcher
         self.tunnel = CloudflaredTunnelManager(config)
+        self.relay_client = HubRelayClient(self)
 
         self._agents: Dict[str, Dict[str, Any]] = {}
         self._pending: Dict[str, asyncio.Future] = {}
@@ -446,7 +651,7 @@ class FleetHubManager:
             "status": "online",
             "is_local": True,
             "last_seen_ts": time.time(),
-            "version": "11.2.0",
+            "version": "11.3.0",
             "git_commit": (
                 self.local_dispatcher.ota_engine.get_current_commit()
                 if self.local_dispatcher.ota_engine
@@ -546,20 +751,27 @@ class FleetHubManager:
 
     def generate_enrollment_bundle(self, public_hub_wss_url: str = "") -> Dict[str, str]:
         self._ensure_owner_keys()
+        relay_url = str(self.config.get("network.relay_wss_url") or "").strip().rstrip("/")
+        relay_read_tok = str(self.config.get("network.relay_read_token") or "").strip()
+        using_relay = False
         if not public_hub_wss_url:
-            t_status = self.tunnel.get_status()
-            if t_status.get("public_wss_url"):
-                public_hub_wss_url = t_status["public_wss_url"]
+            if relay_url and relay_read_tok:
+                public_hub_wss_url = f"{relay_url}/agent-ws?token={relay_read_tok}"
+                using_relay = True
             else:
-                port = int(self.config.get("network.listen_port", 8110))
-                public_hub_wss_url = f"ws://127.0.0.1:{port}/api/v11/fleet/agent-ws"
+                t_status = self.tunnel.get_status()
+                if t_status.get("public_wss_url"):
+                    public_hub_wss_url = t_status["public_wss_url"]
+                else:
+                    port = int(self.config.get("network.listen_port", 8110))
+                    public_hub_wss_url = f"ws://127.0.0.1:{port}/api/v11/fleet/agent-ws"
 
         join_tok = create_join_token(
             public_hub_wss_url,
             str(self.config.get("auth.enrollment_token")),
             str(self.config.get("auth.owner_public_key_b64")),
-            locator_url=str(self.config.get("network.locator_url") or ""),
-            locator_read_token=str(self.config.get("network.locator_read_token") or ""),
+            locator_url="" if using_relay else str(self.config.get("network.locator_url") or ""),
+            locator_read_token="" if using_relay else str(self.config.get("network.locator_read_token") or ""),
         )
         release_exe_url = (
             "https://github.com/SAA2007/windows-activity-super-logger/releases/latest/download/SuperLogger_v11.exe"

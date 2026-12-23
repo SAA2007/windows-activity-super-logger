@@ -167,7 +167,7 @@ async def health_check(request: Request):
         db_ok = False
     return {
         "healthy": db_ok,
-        "version": "11.2.0",
+        "version": "11.3.0",
         "node_id": cfg.get("node.node_id"),
         "node_name": cfg.get("node.node_name"),
         "role": cfg.get("node.role"),
@@ -379,6 +379,7 @@ async def fleet_nodes(request: Request):
         "hub_enabled": hub.is_hub_enabled(),
         "nodes": hub.list_nodes(),
         "tunnel": hub.tunnel.get_status(),
+        "relay": hub.relay_client.get_status(),
     }
 
 

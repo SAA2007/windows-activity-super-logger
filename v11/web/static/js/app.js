@@ -229,12 +229,21 @@ async function loadFleetNodes() {
         sel.innerHTML = state.nodes.map(n => `<option value="${escapeHtml(n.node_id)}">${n.status === 'online' ? '●' : '○'} ${escapeHtml(n.node_name)} (${escapeHtml(n.node_id)})</option>`).join('');
         sel.value = state.nodes.some(n => n.node_id === prev) ? prev : 'local';
 
+        const rel = d.relay || {};
         const tun = d.tunnel || {};
-        const tunLabel = tun.mode === 'named' && tun.permanent
-            ? 'TUNNEL (PERM)'
-            : (tun.locator_url ? 'TUNNEL (AUTO-LOCATOR)' : 'TUNNEL (TEMP)');
-        $('tunnelBadge').textContent = tun.running ? `${tunLabel}: ${tun.public_url || 'ACTIVE'}` : 'TUNNEL: OFF';
-        $('tunnelBadge').className = `badge ${tun.running ? 'online' : ''}`;
+        if (rel.connected) {
+            $('tunnelBadge').textContent = `RELAY (PERMANENT): ${rel.relay_wss_url || 'LIVE'}`;
+            $('tunnelBadge').className = 'badge online';
+        } else if (rel.configured) {
+            $('tunnelBadge').textContent = `RELAY: RECONNECTING...`;
+            $('tunnelBadge').className = 'badge offline';
+        } else {
+            const tunLabel = tun.mode === 'named' && tun.permanent
+                ? 'TUNNEL (PERM)'
+                : (tun.locator_url ? 'TUNNEL (AUTO-LOCATOR)' : 'TUNNEL (TEMP)');
+            $('tunnelBadge').textContent = tun.running ? `${tunLabel}: ${tun.public_url || 'ACTIVE'}` : 'TUNNEL: OFF';
+            $('tunnelBadge').className = `badge ${tun.running ? 'online' : ''}`;
+        }
 
         $('fleetWallGrid').innerHTML = state.nodes.map(n => `
             <div class="fleet-card">

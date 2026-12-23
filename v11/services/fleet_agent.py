@@ -569,11 +569,17 @@ class FleetAgentClient:
 
             url = urls[idx % len(urls)]
             idx += 1
-            ws = AsyncWSProtoClient(url)
+            node_id = str(self.config.get("node.node_id"))
+            # Attach node_id query parameter for Cloudflare Durable Objects relay routing
+            if "token=" in url and "node_id=" not in url:
+                sep = "&" if "?" in url else "?"
+                connect_url = f"{url}{sep}node_id={node_id}"
+            else:
+                connect_url = url
+            ws = AsyncWSProtoClient(connect_url)
             self._ws = ws
             try:
-                await ws.connect(timeout=10.0)
-                node_id = str(self.config.get("node.node_id"))
+                await ws.connect(timeout=12.0)
                 ts = time.time()
                 hello = {
                     "type": "agent_hello",
@@ -598,7 +604,11 @@ class FleetAgentClient:
                 logger.info("Connected outbound WSS tunnel to Hub: %s", url)
 
                 while self.running:
-                    msg = await ws.recv_json(timeout=30.0)
+                    try:
+                        msg = await ws.recv_json(timeout=25.0)
+                    except asyncio.TimeoutError:
+                        await ws.send_json({"type": "ping", "ts": time.time()})
+                        continue
                     if msg is None:
                         break
                     mtype = msg.get("type")
